@@ -100,6 +100,11 @@ public class ParseJob implements ParseCallback {
     }
 
     private void doInBackground(String key, String webUrl, String flag) throws Throwable {
+        if (isM1069Trace(key, webUrl, parse.getUrl(), parse.getName())) {
+            SpiderDebug.log("M1069-TRACE", "stage=parse-start key=%s parser=%s type=%d flag=%s pageHost=%s pagePath=%s parserHost=%s parserPath=%s headerNames=%s",
+                    key, parse.getName(), parse.getType(), flag, safeHost(webUrl), safePath(webUrl),
+                    safeHost(parse.getUrl()), safePath(parse.getUrl()), parse.getHeader() == null ? "[]" : parse.getHeader().keySet());
+        }
         switch (parse.getType()) {
             case 0:
                 startWeb(key, parse, webUrl);
@@ -328,6 +333,13 @@ public class ParseJob implements ParseCallback {
 
     @Override
     public void onParseSuccess(Map<String, String> headers, String url, String from) {
+        if (isM1069Trace(url, from, headers == null ? "" : String.valueOf(headers.get(HttpHeaders.REFERER)))) {
+            String referer = headers == null ? "" : headerValue(headers, HttpHeaders.REFERER);
+            String ua = headers == null ? "" : headerValue(headers, HttpHeaders.USER_AGENT);
+            SpiderDebug.log("M1069-TRACE", "stage=parse-result source=%s mediaHost=%s mediaPath=%s refHost=%s refPath=%s uaPresent=%s uaLength=%d headerNames=%s",
+                    from, safeHost(url), safePath(url), safeHost(referer), safePath(referer),
+                    !TextUtils.isEmpty(ua), ua.length(), headers == null ? "[]" : headers.keySet());
+        }
         if (SpiderDebug.isEnabled()) SpiderDebug.log("parse-job", "success from=%s url=%s headers=%s", from, url, headers == null ? "{}" : headers.keySet());
         if (!done.compareAndSet(false, true)) return;
         App.post(() -> {
@@ -338,12 +350,45 @@ public class ParseJob implements ParseCallback {
 
     @Override
     public void onParseError() {
+        if (parse != null && isM1069Trace(parse.getUrl(), parse.getName())) {
+            SpiderDebug.log("M1069-TRACE", "stage=parse-error parser=%s type=%d parserHost=%s parserPath=%s",
+                    parse.getName(), parse.getType(), safeHost(parse.getUrl()), safePath(parse.getUrl()));
+        }
         if (SpiderDebug.isEnabled()) SpiderDebug.log("parse-job", "error");
         if (!done.compareAndSet(false, true)) return;
         App.post(() -> {
             if (callback != null) callback.onParseError();
             stop();
         });
+    }
+
+    private static boolean isM1069Trace(String... values) {
+        if (values == null) return false;
+        for (String value : values) {
+            if (value == null) continue;
+            String text = value.toLowerCase(java.util.Locale.ROOT);
+            if (text.contains("mens1069") || text.contains("streamtape") || text.contains("streamwish")
+                    || text.contains("miixdrop") || text.contains("mixdrop")) return true;
+        }
+        return false;
+    }
+
+    private static String safeHost(String value) {
+        try { String host = Uri.parse(value).getHost(); return host == null ? "" : host; }
+        catch (RuntimeException ignored) { return ""; }
+    }
+
+    private static String safePath(String value) {
+        try { String path = Uri.parse(value).getPath(); return path == null ? "" : path; }
+        catch (RuntimeException ignored) { return ""; }
+    }
+
+    private static String headerValue(Map<String, String> headers, String name) {
+        if (headers == null) return "";
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(name)) return entry.getValue() == null ? "" : entry.getValue();
+        }
+        return "";
     }
 
     private void stopWeb() {
