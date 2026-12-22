@@ -2,8 +2,10 @@ package com.fongmi.android.tv.ui.dialog;
 
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.content.Intent;
 import android.net.Uri;
 
@@ -16,8 +18,16 @@ import com.fongmi.android.tv.theme.ThemeController;
 import com.fongmi.android.tv.theme.WebHtvAlertDialogBuilder;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Notify;
+import com.fongmi.android.tv.utils.FileUtil;
+import com.fongmi.android.tv.utils.Task;
 import com.github.catvod.crawler.SpiderDebug;
+import com.github.catvod.crawler.DebugLogStore;
+import com.github.catvod.crawler.diagnostics.DiagnosticLogBuffer;
 import com.google.android.material.textview.MaterialTextView;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
 
 public final class DebugLogDialog {
 
@@ -55,6 +65,11 @@ public final class DebugLogDialog {
             toggle.setOnCheckedChangeListener((button, checked) -> com.github.catvod.crawler.DebugLogStore.setCategory(category, checked));
             panel.addView(toggle);
         }
+        android.widget.Button export = new android.widget.Button(activity);
+        export.setText("导出日志");
+        export.setFocusable(true);
+        panel.addView(export);
+        export.setOnClickListener(v -> export(activity));
         MaterialTextView captureNote = new MaterialTextView(activity);
         captureNote.setText("标准日志按容量轮转；深度统计只保留数值，不保存画面或声音。");
         captureNote.setTextSize(14); panel.addView(captureNote);
@@ -76,6 +91,37 @@ public final class DebugLogDialog {
         android.widget.ScrollView scroll = new android.widget.ScrollView(activity); scroll.addView(panel);
         android.app.Dialog dialog = LightDialog.create(activity, activity.getString(R.string.setting_debug_log), scroll, activity.getString(R.string.debug_log_open_browser), v -> open(activity, localUrl), activity.getString(R.string.dialog_negative), null, activity.getString(R.string.debug_log_copy_url), v -> copy(activity, lanUrl));
         dialog.show();
+    }
+
+    private static void export(FragmentActivity activity) {
+        Notify.show("正在准备日志...");
+        Task.execute(() -> {
+            File file = new File(activity.getCacheDir(), "webhtv-debug-" + System.currentTimeMillis() + ".txt");
+            try (DiagnosticLogBuffer.Export snapshot = DebugLogStore.export();
+                 FileOutputStream output = new FileOutputStream(file)) {
+                byte[] bytes = new byte[8192];
+                int count;
+                while ((count = snapshot.input.read(bytes)) != -1) output.write(bytes, 0, count);
+                output.flush();
+            } catch (IOException | RuntimeException error) {
+                activity.runOnUiThread(() -> Notify.show("日志导出失败：" + error.getMessage()));
+                return;
+            }
+            activity.runOnUiThread(() -> {
+                if (activity.isFinishing() || activity.isDestroyed()) return;
+                try {
+                    Uri uri = FileUtil.getShareUri(file);
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("text/plain");
+                    send.putExtra(Intent.EXTRA_STREAM, uri);
+                    send.setClipData(ClipData.newUri(activity.getContentResolver(), "诊断日志", uri));
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    activity.startActivity(Intent.createChooser(send, "导出诊断日志"));
+                } catch (RuntimeException error) {
+                    Notify.show("无法分享日志：" + error.getMessage());
+                }
+            });
+        });
     }
 
     private static void open(FragmentActivity activity, String url) {
