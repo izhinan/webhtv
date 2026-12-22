@@ -532,7 +532,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         stopLoading();
         loadUrl(BLANK);
         App.removeCallbacks(timer);
-        SpiderDebug.log("webview-parse", "stop error=%s from=%s key=%s probes=%s mediaFound=%s",
+        SpiderDebug.log("webview-parse", "stop error=%s from=%s key=%s probes=%s callbackPending=%s",
                 error, from, key, mediaProbeCount, callbackRef.get() == null);
         if (error) onParseError();
         else callbackRef.set(null);
