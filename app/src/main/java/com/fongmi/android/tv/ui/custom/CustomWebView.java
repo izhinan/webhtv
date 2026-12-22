@@ -790,7 +790,12 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         PROBE_POOL.execute(() -> {
             if (stopped || gen != generation.get()) return;
             ProbeResult probe = probeHead(candidate, headers);
-            if (probe == null || !probe.ok) probe = probeRangedGet(candidate, headers);
+            // HEAD 即使返回成功，只要没有 Content-Type，也必须回退到 Ranged GET。
+            if (probe == null || !probe.ok || TextUtils.isEmpty(probe.contentType)) {
+                ProbeResult ranged = probeRangedGet(candidate, headers);
+                if (ranged != null && ranged.ok) probe = ranged;
+                else if (probe == null || !probe.ok) probe = ranged;
+            }
             if (stopped || gen != generation.get()) return;
 
             boolean isManifest = false;
@@ -827,10 +832,13 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
             final String finalKind = kind;
             post(() -> {
                 if (stopped || gen != generation.get() || mediaFound.get()) return;
-                if (manifest || "video".equals(finalKind) || "audio".equals(finalKind)) {
+                if (manifest) {
+                    // fetchManifestAndVerify 在验证完成后负责原子占用 mediaFound 并回调；
+                    // 这里不能提前置 true，否则清单验证完成时 CAS 永远失败。
+                    fetchManifestAndVerify(candidate, headers, gen);
+                } else if ("video".equals(finalKind) || "audio".equals(finalKind)) {
                     if (mediaFound.compareAndSet(false, true)) {
-                        if (manifest) fetchManifestAndVerify(candidate, headers, gen);
-                        else onParseSuccess(headers, candidate, "probe-" + finalKind);
+                        onParseSuccess(headers, candidate, "probe-" + finalKind);
                     }
                 }
             });
