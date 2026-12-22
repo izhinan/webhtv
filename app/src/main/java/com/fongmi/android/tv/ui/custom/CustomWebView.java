@@ -124,7 +124,9 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         this.pageHeaders = new HashMap<>(pageHeaders);
         if (!this.pageHeaders.containsKey(HttpHeaders.REFERER)) this.pageHeaders.put(HttpHeaders.REFERER, url);
         checkHeader(url, pageHeaders);
-        SpiderDebug.log("webview-parse", "page headers input=%s applied=%s ua=%s", headers == null ? "[]" : headers.keySet(), pageHeaders.keySet(), getSettings().getUserAgentString());
+        SpiderDebug.log("webview-parse", "page request url=%s inputHeaderNames=%s appliedHeaderNames=%s pageReferer=%s pageUA=%s",
+                url, headers == null ? "[]" : headers.keySet(), pageHeaders.keySet(),
+                headerValue(pageHeaders, HttpHeaders.REFERER), getSettings().getUserAgentString());
         loadUrl(url, pageHeaders);
     }
 
@@ -146,8 +148,15 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                 if (url.contains("/cdn-cgi/challenge-platform/")) post(() -> showDialog());
                 boolean player = PLAYER.matcher(url).find();
                 boolean video = isVideoFormat(url) && !isPlaceholderVideoUrl(url);
-                if (SpiderDebug.isEnabled() && (player || video || host.contains("hls") || url.contains("m3u8") || url.contains("mp4") || url.contains("video"))) {
-                    SpiderDebug.log("webview-sniff", "from=%s host=%s path=%s player=%s video=%s", from, host, request.getUrl().getPath(), player, video);
+                boolean mediaLike = player || video || host.contains("hls") || url.contains("m3u8") || url.contains("mp4") || url.contains("video");
+                if (SpiderDebug.isEnabled() && mediaLike) {
+                    mediaProbeCount++;
+                    SpiderDebug.log("webview-sniff", "probe#%s from=%s player=%s video=%s url=%s requestReferer=%s requestUA=%s pageReferer=%s pageUA=%s",
+                            mediaProbeCount, from, player, video, url,
+                            headerValue(headers, HttpHeaders.REFERER),
+                            headerValue(headers, HttpHeaders.USER_AGENT),
+                            headerValue(pageHeaders, HttpHeaders.REFERER),
+                            getSettings().getUserAgentString());
                 }
                 if (detect && player && addUrl(url)) onParseAdd(headers, url);
                 else if (video) onParseSuccess(headers, url);
@@ -487,14 +496,26 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         }
     }
 
+    private String headerValue(Map<String, String> headers, String name) {
+        if (headers == null || name == null) return "";
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (name.equalsIgnoreCase(entry.getKey())) return entry.getValue() == null ? "" : entry.getValue();
+        }
+        return "";
+    }
+
     private void onParseAdd(Map<String, String> headers, String url) {
         ParseCallback cb = callbackRef.get();
+        SpiderDebug.log("webview-sniff", "player frame discovered from=%s url=%s referer=%s ua=%s callback=%s",
+                from, url, headerValue(headers, HttpHeaders.REFERER), headerValue(headers, HttpHeaders.USER_AGENT), cb != null);
         if (cb == null) return;
         post(() -> CustomWebView.create(App.get()).start(key, from, headers, url, click, cb, false));
     }
 
     private void onParseSuccess(Map<String, String> headers, String url) {
         ParseCallback cb = callbackRef.getAndSet(null);
+        SpiderDebug.log("webview-sniff", "MEDIA FOUND from=%s url=%s referer=%s ua=%s callback=%s",
+                from, url, headerValue(headers, HttpHeaders.REFERER), headerValue(headers, HttpHeaders.USER_AGENT), cb != null);
         if (cb != null) cb.onParseSuccess(headers, url, from);
         post(() -> stop(false));
     }
@@ -511,6 +532,8 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         stopLoading();
         loadUrl(BLANK);
         App.removeCallbacks(timer);
+        SpiderDebug.log("webview-parse", "stop error=%s from=%s key=%s probes=%s mediaFound=%s",
+                error, from, key, mediaProbeCount, callbackRef.get() == null);
         if (error) onParseError();
         else callbackRef.set(null);
     }
