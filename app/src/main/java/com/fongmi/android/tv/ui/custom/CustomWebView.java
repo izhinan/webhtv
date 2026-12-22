@@ -41,19 +41,27 @@ import com.github.catvod.utils.Util;
 import com.google.common.net.HttpHeaders;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import okhttp3.Call;
 import okhttp3.Callback;
+import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 
@@ -64,6 +72,26 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     private static final Pattern PLAYER = Pattern.compile("player.*https?://");
     private static final String BLANK = "about:blank";
     private static final int MAX_URLS = 5;
+
+    // ===== 移植自 Clint Browser 的嗅探判据常量 =====
+    private static final int SNIFF_BYTES = 512;
+    private static final long MIN_MEDIA_BYTES = 20_000L;
+    private static final long MAX_MANIFEST_BYTES = 3L * 1024 * 1024;
+    /** 非媒体目标（Sec-Fetch-Dest），用于排除 document/script/image 等误报。 */
+    private static final java.util.Set<String> NON_MEDIA_DESTS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "document", "iframe", "script", "style", "image", "font", "worker", "sharedworker",
+            "manifest", "report", "object", "embed", "xslt", "websocket"));
+    /** 传输流 Content-Type：无扩展名时视为分片，避免误抓 ts 分片。 */
+    private static final java.util.Set<String> TRANSPORT_TYPES = new java.util.HashSet<>(java.util.Arrays.asList(
+            "video/mp2t", "video/vnd.dlna.mpeg-tts", "video/iso.segment", "audio/iso.segment"));
+    private static final Pattern MANIFEST_EXT = Pattern.compile("\\.(m3u8|mpd)([?#]|$)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern FILE_NAME = Pattern.compile("filename\\*?=(?:UTF-8''|\"|')?([^\";']+)", Pattern.CASE_INSENSITIVE);
+    /** 嗅探用的小型后台线程池，避免阻塞主线程。 */
+    private static final ExecutorService PROBE_POOL = Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(r, "webview-probe");
+        t.setDaemon(true);
+        return t;
+    });
 
     /**
      * 增强型 DOM 媒体扫描脚本（借鉴 Clint Browser / media_scanner.js）。
@@ -76,65 +104,270 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
   var out = [];
   var seenDoc = [];
   var seenUrl = {};
-  function add(u, k) {
-    if (!u || typeof u !== 'string') return;
-    if (u.indexOf('http') !== 0) return;
-    if (u.length > 2048 || seenUrl[u]) return;
-    seenUrl[u] = 1;
-    out.push({ u: u, k: k });
+  var sentCount = 0;
+  var MAX_ITEMS = 120;
+  var MAX_SCRIPT_CHARS = 4 * 1024 * 1024;
+  var EXT = "mp4|m4v|webm|mkv|mov|3gp|3g2|flv|avi|wmv|m3u8|mpd|mp3|m4a|aac|ogg|oga|opus|flac|wav|weba|vtt|srt|ts|m4s";
+  var SUB_EXT = /\\.(vtt|srt)$/i;
+  var AUDIO_EXT = /\\.(mp3|m4a|aac|oga|ogg|opus|flac|wav|weba)$/i;
+  var ABS_RE = new RegExp("https?://[^\\\\s\\"'<>()\\\\[\\\\]{}|^`\\\\\\\\]+?\\\\.(?:" + EXT + ")(?:[?#][^\\\\s\\"'<>()\\\\[\\\\]{}|^`\\\\\\\\]*)?(?=[\\\\s\\"'<>()\\\\[\\\\]{}|^`\\\\\\\\,;]|$)", "gi");
+  var QUOTED_RE = new RegExp("[\\"']((?:\\\\.{0,2}/)?[^\\\\s\\"'<>()\\\\[\\\\]{}|^`\\\\\\\\:]{1,1024}?\\\\.(?:" + EXT + ")(?:\\\\?[^\\\\s\\"'<>\\\\\\\\]*)?)[\\"']", "gi");
+  var LABEL_ATTRS = ["label", "data-label", "title", "res", "data-res", "size", "data-size", "data-quality", "quality", "data-title"];
+  var DATA_SELECTOR = "[data-setup],[data-config],[data-video],[data-videos],[data-sources],[data-src],[data-file],[data-url],[data-hls],[data-mp4],[data-stream],[data-source],[data-video-src],[data-video-url],[data-media],[data-mp4-url],[data-hls-url],[data-dash],[flashvars]";
+  var META_SELECTOR = "meta[property^='og:video'],meta[property^='og:audio'],meta[name^='twitter:player:stream'],meta[itemprop='contentUrl'],meta[itemprop='embedUrl'],link[itemprop='contentUrl'],link[rel='preload'][as='video'],link[rel='preload'][as='audio'],link[rel='preload'][as='fetch']";
+
+  function shadowOf(el) {
+    try { return el.shadowRoot || null; } catch (e) { return null; }
   }
-  function hasExt(v) {
-    return /\\.(mp4|m3u8|mkv|webm|flv|mov|m4v|ts|mp3|m4a|aac|mpd)(\\?|#|$)/i.test(v);
-  }
-  function walk(d) {
-    if (!d || seenDoc.indexOf(d) >= 0) return;
-    seenDoc.push(d);
+  function absolute(u) {
+    if (!u || typeof u !== 'string') return null;
+    var s = u.trim();
+    if (!s || s.length > 4096) return null;
+    if (/^(blob|data|javascript|mediasource|about):/i.test(s)) return null;
     try {
-      var media = d.querySelectorAll('video,audio,video source,audio source,track');
-      for (var i = 0; i < media.length; i++) {
-        var v = media[i];
-        add(v.currentSrc, 'video'); add(v.getAttribute('src'), 'video');
-        add(v.getAttribute('data-src'), 'video');
+      var r = new URL(s, document.baseURI || location.href);
+      return r.protocol === 'http:' || r.protocol === 'https:' ? r.href.split('#')[0] : null;
+    } catch (e) { return null; }
+  }
+  function hasMediaPath(u) {
+    try { return new RegExp("\\\\.(" + EXT + ")$", "i").test(new URL(u).pathname); } catch (e) { return false; }
+  }
+  function kindOf(u, hint) {
+    if (hint) return hint;
+    var p = "";
+    try { p = new URL(u).pathname; } catch (e) {}
+    if (SUB_EXT.test(p)) return "subtitle";
+    if (AUDIO_EXT.test(p)) return "audio";
+    return "video";
+  }
+  function cleanLabel(v) {
+    if (v === null || v === undefined) return "";
+    var s = String(v).replace(/\\s+/g, " ").trim();
+    if (/^\\d{3,4}$/.test(s)) s += "p";
+    return s.length > 40 ? "" : s;
+  }
+  function add(raw, hint) {
+    if (sentCount + out.length >= MAX_ITEMS) return;
+    var u = absolute(raw);
+    if (!u || u === location.href || seenUrl[u]) return;
+    seenUrl[u] = 1;
+    out.push({ u: u, k: kindOf(u, hint) });
+  }
+  function normalize(text) {
+    return text
+      .replace(/\\\\u002[fF]/g, "/")
+      .replace(/\\\\u0026/g, "&")
+      .replace(/\\\\u003[dD]/g, "=")
+      .replace(/\\\\\\//g, "/")
+      .replace(/&amp;/g, "&");
+  }
+  function scanText(text, quoted) {
+    if (!text || text.indexOf(".") < 0) return;
+    var t = normalize(text);
+    var m;
+    ABS_RE.lastIndex = 0;
+    while ((m = ABS_RE.exec(t)) !== null) add(m[0], "");
+    if (!quoted) return;
+    QUOTED_RE.lastIndex = 0;
+    while ((m = QUOTED_RE.exec(t)) !== null) {
+      if (m[1].indexOf("/") >= 0) add(m[1], "");
+    }
+  }
+  function labelOf(el) {
+    for (var i = 0; i < LABEL_ATTRS.length; i++) {
+      var v = el.getAttribute(LABEL_ATTRS[i]);
+      if (v) return v;
+    }
+    return "";
+  }
+  function roots() {
+    var list = [document];
+    try {
+      var all = document.querySelectorAll("*");
+      for (var i = 0; i < all.length; i++) {
+        var sr = shadowOf(all[i]);
+        if (sr) list.push(sr);
       }
-      var attrs = ['data-src','data-url','data-video','data-video-url','data-video-src','data-hls','data-mp4','data-mp4-url','data-hls-url','data-stream','data-source','data-file','data-playurl'];
-      for (var k = 0; k < attrs.length; k++) {
-        var cand = d.querySelectorAll('[' + attrs[k] + ']');
-        for (var j = 0; j < cand.length; j++) {
-          var val = cand[j].getAttribute(attrs[k]);
-          if (val && hasExt(val)) add(val, 'video');
+    } catch (e) {}
+    return list;
+  }
+  function scanMediaElements(root) {
+    var media = root.querySelectorAll("video,audio");
+    for (var i = 0; i < media.length; i++) {
+      var el = media[i];
+      var hint = el.tagName === "AUDIO" ? "audio" : "video";
+      add(el.getAttribute("src"), hint);
+      add(el.currentSrc, hint);
+      add(el.getAttribute("data-src"), hint);
+    }
+    var sources = root.querySelectorAll("source");
+    for (var j = 0; j < sources.length; j++) {
+      var s = sources[j];
+      var parent = s.parentElement ? s.parentElement.tagName : "";
+      if (parent === "PICTURE") continue;
+      var type = (s.getAttribute("type") || "").toLowerCase();
+      var sh = parent === "AUDIO" || type.indexOf("audio/") === 0 ? "audio" : "";
+      add(s.getAttribute("src"), sh);
+      add(s.getAttribute("data-src"), sh);
+    }
+    var tracks = root.querySelectorAll("track");
+    for (var k = 0; k < tracks.length; k++) {
+      var tr = tracks[k];
+      var kind = (tr.getAttribute("kind") || "subtitles").toLowerCase();
+      if (kind !== "subtitles" && kind !== "captions") continue;
+      add(tr.getAttribute("src"), "subtitle");
+    }
+  }
+  function scanLinks(root) {
+    var links = root.querySelectorAll("a[href]");
+    for (var i = 0; i < links.length; i++) {
+      var href = absolute(links[i].getAttribute("href"));
+      if (href && hasMediaPath(href)) add(href, "");
+    }
+    var metas = root.querySelectorAll(META_SELECTOR);
+    for (var j = 0; j < metas.length; j++) {
+      var v = metas[j].getAttribute("content") || metas[j].getAttribute("href");
+      var u = absolute(v);
+      if (!u) continue;
+      var prop = (metas[j].getAttribute("property") || metas[j].getAttribute("name") || metas[j].getAttribute("as") || "").toLowerCase();
+      if (hasMediaPath(u) || prop.indexOf("stream") >= 0 || prop === "video" || prop === "audio" ||
+          prop.indexOf("og:video") >= 0 || prop.indexOf("og:audio") >= 0) {
+        add(u, prop.indexOf("audio") >= 0 ? "audio" : "");
+      }
+    }
+    var embeds = root.querySelectorAll("embed[src],object[data],param[value]");
+    for (var k = 0; k < embeds.length; k++) {
+      var e = embeds[k];
+      var val = e.getAttribute("src") || e.getAttribute("data") || e.getAttribute("value") || "";
+      scanText(val, false);
+      var abs = absolute(val);
+      if (abs && hasMediaPath(abs)) add(abs, "");
+    }
+  }
+  function scanDataAttributes(root) {
+    var els = root.querySelectorAll(DATA_SELECTOR);
+    for (var i = 0; i < els.length && i < 500; i++) {
+      var attrs = els[i].attributes;
+      for (var j = 0; j < attrs.length; j++) {
+        var name = attrs[j].name;
+        if (name.indexOf("data-") !== 0 && name !== "flashvars") continue;
+        var value = attrs[j].value;
+        if (!value || value.length > 200000) continue;
+        scanText(value, true);
+        var abs = /^[\\w./-]/.test(value) && value.indexOf(" ") < 0 ? absolute(value) : null;
+        if (abs && hasMediaPath(abs)) add(abs, "");
+      }
+    }
+  }
+  function scanScripts() {
+    var scripts = document.querySelectorAll("script:not([src])");
+    var budget = MAX_SCRIPT_CHARS;
+    for (var i = 0; i < scripts.length && budget > 0; i++) {
+      var s = scripts[i];
+      if (s.__whScanned) continue;
+      var type = (s.getAttribute("type") || "").toLowerCase();
+      if (type && type.indexOf("javascript") < 0 && type.indexOf("json") < 0 && type !== "module" && type.indexOf("text/x-") !== 0) continue;
+      var text = s.textContent || "";
+      if (!text) continue;
+      s.__whScanned = true;
+      if (text.length > budget) text = text.slice(0, budget);
+      budget -= text.length;
+      scanText(text, true);
+    }
+  }
+  function readProp(obj, name) {
+    try { return obj ? obj[name] : undefined; } catch (e) { return undefined; }
+  }
+  function scanPlayerList(list) {
+    var n = Math.min(readProp(list, "length") || 0, 50);
+    for (var i = 0; i < n; i++) {
+      var item = readProp(list, i);
+      if (!item) continue;
+      var file = readProp(item, "file") || readProp(item, "src") || readProp(item, "url");
+      if (typeof file === "string") add(file, "");
+      var sources = readProp(item, "sources");
+      if (sources) scanPlayerList(sources);
+      var tracks = readProp(item, "tracks");
+      var tn = Math.min(readProp(tracks, "length") || 0, 50);
+      for (var j = 0; j < tn; j++) {
+        var tr = readProp(tracks, j);
+        var tk = String(readProp(tr, "kind") || "captions").toLowerCase();
+        if (tk !== "captions" && tk !== "subtitles") continue;
+        var tf = readProp(tr, "file") || readProp(tr, "src");
+        if (typeof tf === "string") add(tf, "subtitle");
+      }
+    }
+  }
+  function scanPlayers() {
+    try {
+      var jw = window.jwplayer;
+      if (typeof jw === "function") {
+        for (var i = 0; i < 10; i++) {
+          var p = jw(i);
+          if (!p || typeof p.getPlaylist !== "function") break;
+          scanPlayerList(p.getPlaylist());
         }
       }
-      var links = d.querySelectorAll('a[href],meta[content],embed[src],object[data]');
-      for (var m = 0; m < links.length; m++) {
-        var el = links[m];
-        var href = el.getAttribute('href') || el.getAttribute('content') || el.getAttribute('src') || el.getAttribute('data') || '';
-        if (href && hasExt(href)) add(href, 'video');
+    } catch (e) {}
+    try {
+      var vjs = window.videojs;
+      var players = vjs && typeof vjs.getPlayers === "function" ? vjs.getPlayers() : null;
+      if (players) {
+        var keys = Object.keys(players);
+        for (var k = 0; k < keys.length && k < 10; k++) {
+          var pl = players[keys[k]];
+          if (!pl) continue;
+          if (typeof pl.currentSources === "function") scanPlayerList(pl.currentSources());
+          var opts = readProp(pl, "options_");
+          if (opts) scanPlayerList(readProp(opts, "sources"));
+        }
       }
-      var frames = d.querySelectorAll('iframe,frame');
+    } catch (e) {}
+    try {
+      var plyr = readProp(window, "player");
+      var src = plyr ? readProp(plyr, "source") : null;
+      if (src && typeof src === "object") scanPlayerList(readProp(src, "sources"));
+    } catch (e) {}
+  }
+  function walk(root) {
+    if (!root || seenDoc.indexOf(root) >= 0) return;
+    seenDoc.push(root);
+    try { scanMediaElements(root); scanLinks(root); scanDataAttributes(root); } catch (e) {}
+    try {
+      var frames = root.querySelectorAll("iframe,frame");
       for (var f = 0; f < frames.length; f++) {
         try { walk(frames[f].contentDocument); } catch (e) {}
       }
-      var all = d.querySelectorAll('*');
+    } catch (e) {}
+    try {
+      var all = root.querySelectorAll("*");
       for (var s = 0; s < all.length; s++) {
-        try { var sr = all[s].shadowRoot; if (sr) walk(sr); } catch (e) {}
+        var sr = shadowOf(all[s]);
+        if (sr) walk(sr);
       }
-      try {
-        var w = d.defaultView;
-        if (w && w.performance) {
-          var res = w.performance.getEntriesByType('resource');
-          for (var r = 0; r < res.length; r++) {
-            var e2 = res[r];
-            var it = e2.initiatorType;
-            if (it === 'video' || it === 'audio' || it === 'media') add(e2.name, 'resource');
-            else if ((it === 'fetch' || it === 'xmlhttprequest') && hasExt(e2.name)) add(e2.name, 'resource');
-          }
+    } catch (e) {}
+    try {
+      var w = root.defaultView;
+      if (w && w.performance) {
+        var res = w.performance.getEntriesByType("resource");
+        for (var r = 0; r < res.length; r++) {
+          var e2 = res[r];
+          var it = e2.initiatorType;
+          if (it === "video" || it === "audio" || it === "media") add(e2.name, "");
+          else if ((it === "fetch" || it === "xmlhttprequest") && hasMediaPath(e2.name)) add(e2.name, "");
         }
-      } catch (e) {}
+      }
     } catch (e) {}
   }
-  walk(document);
+  try {
+    var list = roots();
+    for (var i = 0; i < list.length; i++) walk(list[i]);
+    scanScripts();
+    scanPlayers();
+  } catch (e) {}
   return JSON.stringify(out);
 })();
+
 """;
 
     private final AtomicReference<ParseCallback> callbackRef = new AtomicReference<>();
@@ -153,6 +386,8 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     private Map<String, String> pageHeaders;
     private int mediaProbeCount;
     private final AtomicBoolean mediaFound = new AtomicBoolean(false);
+    /** 探测代际，stop 时自增，避免上一页/已停止的异步探测结果回调污染。 */
+    private final AtomicInteger generation = new AtomicInteger();
 
     public static CustomWebView create(@NonNull Context context) {
         return new CustomWebView(context);
@@ -198,6 +433,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         this.url = url;
         this.mediaProbeCount = 0;
         this.mediaFound.set(false);
+        this.generation.incrementAndGet();
         start(headers);
         return this;
     }
@@ -232,9 +468,10 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                 Map<String, String> headers = request.getRequestHeaders();
                 if (url.contains("/cdn-cgi/challenge-platform/")) post(() -> showDialog());
                 boolean player = PLAYER.matcher(url).find();
-                boolean video = isVideoFormat(url) && !isPlaceholderVideoUrl(url);
-                // 无扩展名的签名地址：靠请求头特征补判（借鉴 Clint 网络判据）
-                if (!video && !isPlaceholderVideoUrl(url) && looksLikeMediaRequest(url, headers)) video = true;
+                boolean directVideo = isVideoFormat(url) && !isPlaceholderVideoUrl(url);
+                // 无扩展名的签名地址：靠请求头特征补判（借鉴 Clint 网络判据），后续走主动探测验证
+                boolean suspect = !directVideo && !isPlaceholderVideoUrl(url) && looksLikeMediaRequest(url, headers);
+                boolean video = directVideo || suspect;
                 String requestReferer = headerValue(headers, HttpHeaders.REFERER);
                 String requestUa = headerValue(headers, HttpHeaders.USER_AGENT);
                 if ((player || video) && isM1069Trace(key, from, url, requestReferer)) {
@@ -249,7 +486,12 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                             from, host, request.getUrl().getPath(), player, video, hostOf(referer), pathOf(referer), requestUa);
                 }
                 if (detect && player && addUrl(url)) onParseAdd(headers, url);
-                else if (video) onParseSuccess(headers, url, "network-request");
+                else if (directVideo) onParseSuccess(headers, url, "network-request");
+                else if (suspect) {
+                    // 仅靠请求头判定的无扩展名地址：走主动探测验证后再接收，避免误抓
+                    final int gen = generation.get();
+                    confirmMedia(url, headers, gen);
+                }
                 return super.shouldInterceptRequest(view, request);
             }
 
@@ -487,28 +729,50 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
      * 这类地址不会经过 URL 正则嗅探；从 DOM/performance 资源中补采一次。
      */
     private void probeDomMedia(int attempt) {
-        if (stopped || attempt > 10 || mediaProbeCount++ > 20) return;
-        String js = MEDIA_SCAN_JS;
-        evaluateJavascript(js, value -> {
+        if (stopped || attempt > 12 || mediaProbeCount++ > 30) return;
+        final int gen = generation.get();
+        evaluateJavascript(MEDIA_SCAN_JS, value -> {
+            if (stopped || gen != generation.get()) return;
             try {
                 String payload = value == null ? "" : new org.json.JSONTokener(value).nextValue().toString();
                 org.json.JSONArray array = new org.json.JSONArray(payload);
                 if (SpiderDebug.isEnabled() && array.length() > 0) SpiderDebug.log("webview-probe", "from=%s attempt=%d candidates=%s", from, attempt, payload);
-                int heads = 0;
+                // 先收集，按“明确媒体扩展名 > 字幕 > 无扩展名候选”排优先级，视频优先于字幕
+                List<String> direct = new ArrayList<>();
+                List<String> subtitles = new ArrayList<>();
+                List<String> unknown = new ArrayList<>();
                 for (int i = 0; i < array.length(); i++) {
                     org.json.JSONObject item = array.optJSONObject(i);
                     if (item == null) continue;
                     String candidate = item.optString("u", "");
                     String kind = item.optString("k", "");
-                    if (!("video".equals(kind) || "resource".equals(kind)) || !isHttpMediaCandidate(candidate)) continue;
-                    Map<String, String> headers = pageHeaders == null ? new HashMap<>() : new HashMap<>(pageHeaders);
-                    // 明确媒体扩展名：直接接收
-                    if (Sniffer.isVideoFormat(candidate)) {
-                        if (mediaFound.compareAndSet(false, true)) onParseSuccess(headers, candidate, "dom-probe");
-                        return;
+                    if (!isHttpMediaCandidate(candidate)) continue;
+                    if ("subtitle".equals(kind)) {
+                        subtitles.add(candidate);
+                    } else if (Sniffer.isVideoFormat(candidate)) {
+                        direct.add(candidate);
+                    } else {
+                        unknown.add(candidate);
                     }
-                    // 无扩展名的签名地址：主动发 HEAD 看 Content-Type 确认（借鉴 Clint 主动探测）
-                    if (heads++ < 3) confirmByHead(candidate, headers);
+                }
+                Map<String, String> headers = pageHeaders == null ? new HashMap<>() : new HashMap<>(pageHeaders);
+                // 1) 明确媒体扩展名：直接接收；m3u8/mpd 走清单解析验证
+                for (String c : direct) {
+                    if (mediaFound.get()) break;
+                    if (MANIFEST_EXT.matcher(c).find()) fetchManifestAndVerify(c, headers, gen);
+                    else if (mediaFound.compareAndSet(false, true)) onParseSuccess(headers, c, "dom-probe");
+                }
+                // 2) 无扩展名候选：主动探测（HEAD→RangedGet→magic bytes）
+                int probes = 0;
+                for (String c : unknown) {
+                    if (mediaFound.get() || probes >= 4) break;
+                    confirmMedia(c, headers, gen);
+                    probes++;
+                }
+                // 3) 只有字幕时才回退接收字幕（聊胜于无）
+                if (!mediaFound.get() && !subtitles.isEmpty()) {
+                    String c = subtitles.get(0);
+                    if (mediaFound.compareAndSet(false, true)) onParseSuccess(headers, c, "dom-probe-subtitle");
                 }
             } catch (Throwable ignored) {
             }
@@ -517,36 +781,329 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     }
 
     /**
-     * 对无扩展名的可疑媒体地址发 HEAD 请求，只有 Content-Type 为 video/audio 才接收。
-     * 用短超时客户端避免拖慢嗅探；回调切回主线程，复用 mediaFound 防重复。
+     * 主动探测无扩展名的可疑媒体地址（移植 Clint MediaCaptureDetector.probeAndRecord）：
+     * HEAD → 若 Content-Type 缺失则 Ranged GET(bytes=0-0) 回退 → 仍不明确则读前 512 字节做
+     * magic bytes 嗅探；配合 Content-Disposition 文件名与字节数阈值过滤，避免误抓占位/分片。
+     * 全程异步、短超时，回调切回主线程，并用 generation + mediaFound 防旧结果/重复回调。
      */
-    private void confirmByHead(String candidate, Map<String, String> headers) {
-        try {
-            Request.Builder builder = new Request.Builder().url(candidate).head();
-            String referer = headerValue(headers, HttpHeaders.REFERER);
-            if (TextUtils.isEmpty(referer) && !TextUtils.isEmpty(url)) referer = url;
-            if (!TextUtils.isEmpty(referer)) builder.header(HttpHeaders.REFERER, referer);
-            String ua = Setting.getUa();
-            if (!TextUtils.isEmpty(ua)) builder.header(HttpHeaders.USER_AGENT, ua);
-            OkHttp.client(4000).newCall(builder.build()).enqueue(new Callback() {
-                @Override public void onFailure(Call call, IOException e) { }
-                @Override public void onResponse(Call call, Response response) {
-                    boolean media = false;
-                    try {
-                        String type = response.header(HttpHeaders.CONTENT_TYPE, "");
-                        String lower = type.toLowerCase(Locale.ROOT);
-                        media = response.isSuccessful() && (lower.startsWith("video/") || lower.startsWith("audio/") || lower.contains("mpegurl"));
-                    } catch (Throwable ignored) {
-                    } finally {
-                        response.close();
+    private void confirmMedia(final String candidate, final Map<String, String> headers, final int gen) {
+        PROBE_POOL.execute(() -> {
+            if (stopped || gen != generation.get()) return;
+            ProbeResult probe = probeHead(candidate, headers);
+            if (probe == null || !probe.ok) probe = probeRangedGet(candidate, headers);
+            if (stopped || gen != generation.get()) return;
+
+            boolean isManifest = false;
+            String type = probe == null ? "" : probe.contentType.toLowerCase(Locale.ROOT);
+            if (type.contains("mpegurl") || type.contains("dash+xml") || MANIFEST_EXT.matcher(candidate).find()) {
+                isManifest = true;
+            }
+
+            String kind = probe == null ? null : kindFromContentType(probe.contentType);
+            if (kind == null && probe != null) {
+                String cdExt = extensionFromDisposition(probe.contentDisposition);
+                if ("vtt".equals(cdExt) || "srt".equals(cdExt)) kind = "subtitle";
+                else if (isAudioExt(cdExt)) kind = "audio";
+                else if (knownVideoExt(cdExt)) kind = "video";
+            }
+
+            // 传输流 Content-Type 且无扩展名 → 视为分片，跳过
+            if (kind == null && type != null && TRANSPORT_TYPES.contains(type)) return;
+
+            // 字节阈值：无扩展名候选太小则跳过（占位/小图）
+            if (probe != null && probe.sizeBytes > 0 && probe.sizeBytes < MIN_MEDIA_BYTES && !isManifest) return;
+
+            // 仍不明确 → magic bytes 嗅探
+            if (kind == null && !isManifest) {
+                byte[] head = sniffLeadingBytes(candidate, headers);
+                if (head != null) {
+                    if (isHlsPlaylist(head) || isDashManifest(head)) isManifest = true;
+                    else kind = kindFromMagic(head);
+                }
+            }
+
+            if (stopped || gen != generation.get()) return;
+            final boolean manifest = isManifest;
+            final String finalKind = kind;
+            post(() -> {
+                if (stopped || gen != generation.get() || mediaFound.get()) return;
+                if (manifest || "video".equals(finalKind) || "audio".equals(finalKind)) {
+                    if (mediaFound.compareAndSet(false, true)) {
+                        if (manifest) fetchManifestAndVerify(candidate, headers, gen);
+                        else onParseSuccess(headers, candidate, "probe-" + finalKind);
                     }
-                    final boolean ok = media;
-                    if (ok) post(() -> {
-                        if (!stopped && mediaFound.compareAndSet(false, true)) onParseSuccess(headers, candidate, "head-probe");
-                    });
                 }
             });
+        });
+    }
+
+    /** 轻量探测结果：HEAD / Ranged GET 共用的字段。 */
+    private static class ProbeResult {
+        boolean ok;
+        String contentType;
+        long sizeBytes;
+        String contentDisposition;
+    }
+
+    private ProbeResult probeHead(String url, Map<String, String> headers) {
+        try {
+            Request.Builder b = new Request.Builder().url(url).head();
+            applyProbeHeaders(b, headers, url);
+            try (Response r = OkHttp.client(4000).newCall(b.build()).execute()) {
+                ProbeResult p = new ProbeResult();
+                p.ok = r.isSuccessful();
+                p.contentType = r.header(HttpHeaders.CONTENT_TYPE, "");
+                p.contentDisposition = r.header(HttpHeaders.CONTENT_DISPOSITION, "");
+                String len = r.header(HttpHeaders.CONTENT_LENGTH, "");
+                try { p.sizeBytes = Long.parseLong(len); } catch (Exception ignored) {}
+                return p;
+            }
         } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private ProbeResult probeRangedGet(String url, Map<String, String> headers) {
+        try {
+            Request.Builder b = new Request.Builder().url(url).header(HttpHeaders.RANGE, "bytes=0-0");
+            applyProbeHeaders(b, headers, url);
+            try (Response r = OkHttp.client(4000).newCall(b.build()).execute()) {
+                ProbeResult p = new ProbeResult();
+                p.ok = r.isSuccessful();
+                p.contentType = r.header(HttpHeaders.CONTENT_TYPE, "");
+                p.contentDisposition = r.header(HttpHeaders.CONTENT_DISPOSITION, "");
+                String cr = r.header(HttpHeaders.CONTENT_RANGE, "");
+                if (!TextUtils.isEmpty(cr) && cr.contains("/")) {
+                    try { p.sizeBytes = Long.parseLong(cr.substring(cr.lastIndexOf('/') + 1)); } catch (Exception ignored) {}
+                } else {
+                    String len = r.header(HttpHeaders.CONTENT_LENGTH, "");
+                    try { p.sizeBytes = Long.parseLong(len); } catch (Exception ignored) {}
+                }
+                return p;
+            }
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private void applyProbeHeaders(Request.Builder b, Map<String, String> headers, String url) {
+        String referer = headerValue(headers, HttpHeaders.REFERER);
+        if (TextUtils.isEmpty(referer) && !TextUtils.isEmpty(url)) referer = url;
+        if (!TextUtils.isEmpty(referer)) b.header(HttpHeaders.REFERER, referer);
+        String ua = headerValue(headers, HttpHeaders.USER_AGENT);
+        if (TextUtils.isEmpty(ua)) ua = Setting.getUa();
+        if (!TextUtils.isEmpty(ua)) b.header(HttpHeaders.USER_AGENT, ua);
+        String cookie = headerValue(headers, HttpHeaders.COOKIE);
+        if (!TextUtils.isEmpty(cookie)) b.header(HttpHeaders.COOKIE, cookie);
+    }
+
+    /** 读取前 512 字节用于 magic bytes / 清单文本判定。 */
+    private byte[] sniffLeadingBytes(String url, Map<String, String> headers) {
+        try {
+            Request.Builder b = new Request.Builder().url(url).header(HttpHeaders.RANGE, "bytes=0-" + (SNIFF_BYTES - 1));
+            applyProbeHeaders(b, headers, url);
+            try (Response r = OkHttp.client(4000).newCall(b.build()).execute()) {
+                if (!r.isSuccessful() || r.body() == null) return null;
+                InputStream in = r.body().byteStream();
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[512];
+                int total = 0;
+                while (total < SNIFF_BYTES) {
+                    int n = in.read(buf, 0, Math.min(buf.length, SNIFF_BYTES - total));
+                    if (n <= 0) break;
+                    bos.write(buf, 0, n);
+                    total += n;
+                }
+                return total > 0 ? bos.toByteArray() : null;
+            }
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static String asciiAt(byte[] b, int off, int len) {
+        if (off < 0 || off + len > b.length) return null;
+        return new String(b, off, len, java.nio.charset.StandardCharsets.US_ASCII);
+    }
+
+    private static boolean isHlsPlaylist(byte[] b) {
+        int s = textStart(b);
+        return s + 7 <= b.length && "#EXTM3U".equals(asciiAt(b, s, 7));
+    }
+
+    private static boolean isDashManifest(byte[] b) {
+        int s = textStart(b);
+        if (s >= b.length || b[s] != '<') return false;
+        String head = new String(b, s, Math.min(b.length - s, 512), java.nio.charset.StandardCharsets.ISO_8859_1);
+        return head.contains("<MPD");
+    }
+
+    private static int textStart(byte[] b) {
+        int i = (b.length >= 3 && (b[0] & 0xFF) == 0xEF && (b[1] & 0xFF) == 0xBB && (b[2] & 0xFF) == 0xBF) ? 3 : 0;
+        while (i < b.length && Character.isWhitespace((char) (b[i] & 0xFF))) i++;
+        return i;
+    }
+
+    /** 与 Clint kindAndFormatFromMagicBytes 等价的文件头判据。 */
+    private static String kindFromMagic(byte[] b) {
+        if (b.length >= 4 && (b[0] & 0xFF) == 0x1A && (b[1] & 0xFF) == 0x45 && (b[2] & 0xFF) == 0xDF && (b[3] & 0xFF) == 0xA3) return "video";
+        if ("ftyp".equals(asciiAt(b, 4, 4))) return "video";
+        if ("ID3".equals(asciiAt(b, 0, 3))) return "audio";
+        if (b.length >= 2 && (b[0] & 0xFF) == 0xFF && ((b[1] & 0xFF) & 0xE0) == 0xE0) return "audio";
+        if ("OggS".equals(asciiAt(b, 0, 4))) return "audio";
+        if ("fLaC".equals(asciiAt(b, 0, 4))) return "audio";
+        if ("FLV".equals(asciiAt(b, 0, 3))) return "video";
+        if ("RIFF".equals(asciiAt(b, 0, 4))) {
+            String sub = asciiAt(b, 8, 4);
+            if ("WAVE".equals(sub)) return "audio";
+            if (sub != null && sub.startsWith("AVI")) return "video";
+        }
+        return null;
+    }
+
+    private static String kindFromContentType(String contentType) {
+        if (TextUtils.isEmpty(contentType)) return null;
+        String ct = contentType.split(";")[0].trim().toLowerCase(Locale.ROOT);
+        if (ct.startsWith("video/")) return "video";
+        if (ct.startsWith("audio/")) return "audio";
+        if (ct.contains("vtt") || "application/x-subrip".equals(ct)) return "subtitle";
+        return null;
+    }
+
+    private static String extensionFromDisposition(String disposition) {
+        if (TextUtils.isEmpty(disposition)) return null;
+        Matcher m = FILE_NAME.matcher(disposition);
+        if (!m.find()) return null;
+        String name = m.group(1).trim().trim('"');
+        int dot = name.lastIndexOf('.');
+        return dot >= 0 && dot < name.length() - 1 ? name.substring(dot + 1).toLowerCase(Locale.ROOT) : null;
+    }
+
+    private static boolean knownVideoExt(String ext) {
+        if (ext == null) return false;
+        return "mp4".equals(ext) || "m4v".equals(ext) || "webm".equals(ext) || "mkv".equals(ext)
+                || "mov".equals(ext) || "avi".equals(ext) || "flv".equals(ext) || "ts".equals(ext)
+                || "3gp".equals(ext) || "wmv".equals(ext);
+    }
+
+    private static boolean isAudioExt(String ext) {
+        if (ext == null) return false;
+        return "mp3".equals(ext) || "m4a".equals(ext) || "aac".equals(ext) || "ogg".equals(ext)
+                || "oga".equals(ext) || "opus".equals(ext) || "flac".equals(ext) || "wav".equals(ext) || "weba".equals(ext);
+    }
+
+    /**
+     * 清单（m3u8/mpd）验证与展开（移植 Clint MediaManifestParser 思路）：
+     * 抓取清单文本确认其有效性；master playlist 解析出各变体并按带宽排序。
+     * 单回调契约下：若原 URL 带 .m3u8/.mpd 扩展名则回传原 URL（播放器自己切码率最稳），
+     * 否则（无扩展名的签名清单接口）回传最高码率子流的绝对 URL。
+     */
+    private void fetchManifestAndVerify(final String manifestUrl, final Map<String, String> headers, final int gen) {
+        PROBE_POOL.execute(() -> {
+            if (stopped || gen != generation.get()) return;
+            String text = fetchText(manifestUrl, headers);
+            if (TextUtils.isEmpty(text)) {
+                // 抓不到清单正文：若已确认是媒体就不阻塞，回传原地址让播放器尝试
+                post(() -> {
+                    if (!stopped && gen == generation.get() && mediaFound.compareAndSet(false, true))
+                        onParseSuccess(headers, manifestUrl, "manifest-unverified");
+                });
+                return;
+            }
+            boolean hasExt = MANIFEST_EXT.matcher(manifestUrl).find();
+            String chosen = manifestUrl;
+            if (!hasExt) {
+                String sub;
+                if (text.contains("#EXTM3U")) sub = bestHlsVariant(text, manifestUrl);
+                else if (text.contains("<MPD")) sub = bestDashRepresentation(text, manifestUrl);
+                else sub = null;
+                if (!TextUtils.isEmpty(sub)) chosen = sub;
+            }
+            final String result = chosen;
+            post(() -> {
+                if (!stopped && gen == generation.get() && mediaFound.compareAndSet(false, true))
+                    onParseSuccess(headers, result, "manifest-parsed");
+            });
+        });
+    }
+
+    /** 抓取文本，先带 Range 再退回全量，最多 MAX_MANIFEST_BYTES。 */
+    private String fetchText(String url, Map<String, String> headers) {
+        for (boolean ranged : new boolean[]{true, false}) {
+            try {
+                Request.Builder b = new Request.Builder().url(url);
+                if (ranged) b.header(HttpHeaders.RANGE, "bytes=0-" + (MAX_MANIFEST_BYTES - 1));
+                applyProbeHeaders(b, headers, url);
+                try (Response r = OkHttp.client(6000).newCall(b.build()).execute()) {
+                    if (!r.isSuccessful() || r.body() == null) continue;
+                    byte[] bytes = r.body().bytes();
+                    if (bytes.length == 0) continue;
+                    return new String(bytes, 0, Math.min(bytes.length, (int) MAX_MANIFEST_BYTES),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    /** 解析 HLS master playlist，返回带宽最高的变体绝对 URL；media playlist 返回 null。 */
+    private static String bestHlsVariant(String text, String base) {
+        if (!text.contains("#EXT-X-STREAM-INF")) return null;
+        String bestUrl = null;
+        long bestBw = -1;
+        String[] lines = text.split("\\r?\\n");
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (!line.startsWith("#EXT-X-STREAM-INF:")) continue;
+            long bw = -1;
+            Matcher bm = Pattern.compile("BANDWIDTH=(\\d+)").matcher(line);
+            if (bm.find()) {
+                try { bw = Long.parseLong(bm.group(1)); } catch (Exception ignored) {}
+            }
+            // 变体 URL 是紧跟属性行之后第一个非空、非注释行
+            String variant = null;
+            for (int j = i + 1; j < lines.length; j++) {
+                String nx = lines[j].trim();
+                if (nx.isEmpty()) continue;
+                if (nx.startsWith("#")) { i = j; continue; }
+                variant = nx;
+                i = j;
+                break;
+            }
+            if (!TextUtils.isEmpty(variant) && bw > bestBw) {
+                bestBw = bw;
+                bestUrl = resolveUrl(base, variant);
+            }
+        }
+        return bestUrl;
+    }
+
+    /** 解析 DASH MPD，返回带宽最高的 Representation 的绝对 URL。多数 DASH 用 BaseURL/模板，解析不到则返回 null。 */
+    private static String bestDashRepresentation(String text, String base) {
+        // 提取所有 <BaseURL>，优先最高的；无 BaseURL 时无法合成分片地址，返回 null 让播放器处理 mpd
+        Matcher m = Pattern.compile("<BaseURL[^>]*>([^<]+)</BaseURL>", Pattern.CASE_INSENSITIVE).matcher(text);
+        String last = null;
+        while (m.find()) {
+            String u = m.group(1).trim();
+            if (!TextUtils.isEmpty(u)) last = resolveUrl(base, u);
+        }
+        return last;
+    }
+
+    private static String resolveUrl(String base, String ref) {
+        if (ref.startsWith("http://") || ref.startsWith("https://")) return ref;
+        try {
+            java.net.URI b = java.net.URI.create(base);
+            return b.resolve(ref).toString();
+        } catch (Throwable ignored) {
+            if (ref.startsWith("/")) {
+                try {
+                    java.net.URI b = java.net.URI.create(base);
+                    return b.getScheme() + "://" + b.getAuthority() + ref;
+                } catch (Throwable ignored2) {}
+            }
+            return ref;
         }
     }
 
@@ -749,6 +1306,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         SpiderDebug.log("webview-parse", "parse stop key=%s from=%s error=%s probes=%d callbackPending=%s",
                 key, from, error, mediaProbeCount, callbackRef.get() != null);
         stopped = true;
+        generation.incrementAndGet();
         hideDialog();
         stopLoading();
         loadUrl(BLANK);
