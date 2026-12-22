@@ -1307,6 +1307,73 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         post(() -> CustomWebView.create(App.get()).start(key, from, headers, url, click, cb, false));
     }
 
+    /** 收集并比较候选，避免哪个网络请求先完成就直接胜出。 */
+    private static class MediaCandidate {
+        final Map<String, String> headers;
+        final String url;
+        final String source;
+        final int score;
+        MediaCandidate(Map<String, String> headers, String url, String source) {
+            this.headers = headers == null ? new HashMap<>() : new HashMap<>(headers);
+            this.url = url;
+            this.source = source;
+            this.score = mediaCandidateScore(url, source);
+        }
+    }
+
+    private void recordMediaCandidate(Map<String, String> headers, String candidateUrl, String source) {
+        if (TextUtils.isEmpty(candidateUrl) || stopped) return;
+        post(() -> {
+            if (stopped || mediaFound.get()) return;
+            MediaCandidate candidate = new MediaCandidate(headers, candidateUrl, source);
+            MediaCandidate previous = mediaCandidates.get(candidateUrl);
+            if (previous == null || candidate.score > previous.score) mediaCandidates.put(candidateUrl, candidate);
+            if (firstCandidateAt == 0L) firstCandidateAt = android.os.SystemClock.uptimeMillis();
+            SpiderDebug.log("webview-parse", "candidate queued source=%s host=%s path=%s score=%d count=%d",
+                    source, hostOf(candidateUrl), pathOf(candidateUrl), candidate.score, mediaCandidates.size());
+            scheduleCandidateFinalize();
+        });
+    }
+
+    private void scheduleCandidateFinalize() {
+        if (candidateFinalize != null) removeCallbacks(candidateFinalize);
+        final int gen = generation.get();
+        candidateFinalize = () -> {
+            if (stopped || gen != generation.get() || mediaFound.get() || mediaCandidates.isEmpty()) return;
+            long elapsed = android.os.SystemClock.uptimeMillis() - firstCandidateAt;
+            if (elapsed < CANDIDATE_MAX_WAIT_MS && elapsed < CANDIDATE_QUIET_MS) {
+                postDelayed(candidateFinalize, Math.min(CANDIDATE_QUIET_MS, CANDIDATE_MAX_WAIT_MS - elapsed));
+                return;
+            }
+            MediaCandidate best = null;
+            for (MediaCandidate item : mediaCandidates.values()) {
+                if (best == null || item.score > best.score) best = item;
+            }
+            if (best != null && mediaFound.compareAndSet(false, true)) {
+                SpiderDebug.log("webview-parse", "candidate selected source=%s host=%s path=%s score=%d total=%d",
+                        best.source, hostOf(best.url), pathOf(best.url), best.score, mediaCandidates.size());
+                onParseSuccess(best.headers, best.url, "best-" + best.source);
+            }
+        };
+        postDelayed(candidateFinalize, CANDIDATE_QUIET_MS);
+    }
+
+    private static int mediaCandidateScore(String candidateUrl, String source) {
+        String value = candidateUrl == null ? "" : candidateUrl.toLowerCase(Locale.ROOT);
+        int score;
+        if (MANIFEST_EXT.matcher(value).find()) score = 1000;
+        else if (Sniffer.isVideoFormat(value)) score = 600;
+        else if (value.matches(".*\\.(mp3|m4a|aac|ogg|opus)([?#].*)?$")) score = 300;
+        else score = 100;
+        if (source != null && source.contains("manifest-parsed")) score += 100;
+        if (source != null && source.contains("manifest-unverified")) score -= 100;
+        Matcher quality = Pattern.compile("(?:^|[^0-9])(2160|1440|1080|720|480|360|240)p(?:[^0-9]|$)").matcher(value);
+        if (quality.find()) score += Integer.parseInt(quality.group(1)) / 10;
+        Matcher bitrate = Pattern.compile("(?:^|[^0-9])(\\d{3,5})k(?:[^a-z0-9]|$)").matcher(value);
+        if (bitrate.find()) score += Math.min(99, Integer.parseInt(bitrate.group(1)) / 100);
+        return score;
+    }
+
     private void onParseSuccess(Map<String, String> headers, String url, String source) {
         String referer = headerValue(headers, HttpHeaders.REFERER);
         if (isM1069Trace(key, from, url, referer)) {
