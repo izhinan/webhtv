@@ -2398,6 +2398,13 @@
     <string name="detail_expand">Read more</string>
     <string name="detail_collapse">Collapse</string>
     <string name="detail_flag">Line</string>
+    <string name="flag_address_title">Line address</string>
+    <string name="flag_address_name">Line: %1$s</string>
+    <string name="flag_address_key">Line key: %1$s</string>
+    <string name="flag_address_count">%1$d episode(s)</string>
+    <string name="flag_address_empty">No address for this line</string>
+    <string name="flag_address_copy">Copy</string>
+    <string name="flag_address_close">Close</string>
     <string name="detail_plugin">Plugins</string>
     <string name="detail_quality">Quality</string>
     <string name="detail_play_now">Play now</string>

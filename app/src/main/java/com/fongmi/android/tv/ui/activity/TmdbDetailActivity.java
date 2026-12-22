@@ -172,6 +172,7 @@ import com.fongmi.android.tv.ui.custom.EpisodeTitlePopup;
 import com.fongmi.android.tv.ui.custom.PlayerGesture;
 import com.fongmi.android.tv.ui.custom.PlayerOsdController;
 import com.fongmi.android.tv.ui.dialog.AdRulePreviewDialog;
+import com.fongmi.android.tv.ui.dialog.FlagAddressDialog;
 import com.fongmi.android.tv.ui.dialog.PlaybackSpeedDialog;
 import com.fongmi.android.tv.ui.dialog.CodecCapabilityDialog;
 import com.fongmi.android.tv.ui.dialog.DanmakuDialog;
@@ -5142,6 +5143,10 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                 refreshSeasonSourceRoutes();
                 if (modeController.isFusionMode()) onPlay();
             });
+            button.setOnLongClickListener(view -> {
+                FlagAddressDialog.show(this, flag);
+                return true;
+            });
             binding.flagContainer.addView(button);
         }
         bindSeasonSourceRoutes(routeGeneration);
@@ -10034,6 +10039,10 @@ public class TmdbDetailActivity extends PlaybackActivity implements TrackDialog.
                 TextView button = createNativeEnhancedInlineChipButton(flag.getShow());
                 applyNativeEnhancedInlineChipState(button, flag == selectedFlag, false);
                 button.setOnClickListener(view -> switchNativeEnhancedInlineFlag(flag, render));
+                button.setOnLongClickListener(view -> {
+                    FlagAddressDialog.show(this, flag);
+                    return true;
+                });
                 button.setOnFocusChangeListener((view, focused) -> applyNativeEnhancedInlineChipState(button, flag == selectedFlag, focused));
                 button.setOnKeyListener(flagKeyListener);
                 flagRow.addView(button);

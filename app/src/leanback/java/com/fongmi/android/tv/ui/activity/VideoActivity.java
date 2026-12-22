@@ -143,6 +143,7 @@ import com.fongmi.android.tv.ui.dialog.ContentDialog;
 import com.fongmi.android.tv.ui.dialog.AdRuleEditDialog;
 import com.fongmi.android.tv.ui.dialog.DanmakuDialog;
 import com.fongmi.android.tv.ui.dialog.EpisodeListDialog;
+import com.fongmi.android.tv.ui.dialog.FlagAddressDialog;
 import com.fongmi.android.tv.ui.dialog.MultiThreadProxyDialog;
 import com.fongmi.android.tv.ui.dialog.QuickSearchDialog;
 import com.fongmi.android.tv.ui.dialog.SubtitleDialog;
@@ -4063,6 +4064,11 @@ private boolean runtimeSourceOnly;
         else if (deferFlagSwitch && !episodeChanged) onRefresh();
         loadTmdbRelatedVideosForCurrentEpisode();
         mDeferFlagSwitchPlayback = false;
+    }
+
+    @Override
+    public void onItemLongClick(Flag item) {
+        FlagAddressDialog.show(this, item);
     }
 
     private void setEpisodeAdapter(List<Episode> items) {

@@ -340,6 +340,12 @@ public class EpisodeListDialog extends AppCompatDialogFragment implements FlagAd
     }
 
     @Override
+    public void onItemLongClick(Flag item) {
+        if (requireActivity() instanceof FlagAdapter.OnClickListener)
+            ((FlagAdapter.OnClickListener) requireActivity()).onItemLongClick(item);
+    }
+
+    @Override
     public void onItemClick(EpisodeGroupAdapter.Group item) {
         groupAdapter.setSelected(item);
         scrollEpisodeToPosition(item.start);

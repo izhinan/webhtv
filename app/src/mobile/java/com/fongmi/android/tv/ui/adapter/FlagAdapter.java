@@ -32,6 +32,10 @@ public class FlagAdapter extends RecyclerView.Adapter<FlagAdapter.ViewHolder> {
     public interface OnClickListener {
 
         void onItemClick(Flag item);
+
+        /** 长按线路名：展示该线路对应的播放地址。默认空实现，兼容既有 lambda。 */
+        default void onItemLongClick(Flag item) {
+        }
     }
 
     public void setTmdbStyle(boolean tmdbStyle) {
@@ -124,6 +128,10 @@ public class FlagAdapter extends RecyclerView.Adapter<FlagAdapter.ViewHolder> {
         holder.text.setSelected(item.isSelected());
         applyTmdbTheme(holder.text);
         holder.text.setOnClickListener(v -> listener.onItemClick(item));
+        holder.text.setOnLongClickListener(v -> {
+            listener.onItemLongClick(item);
+            return true;
+        });
     }
 
     private void applyTmdbTheme(TextView text) {

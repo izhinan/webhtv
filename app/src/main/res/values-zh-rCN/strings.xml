@@ -2346,6 +2346,13 @@
     <string name="detail_expand">展开</string>
     <string name="detail_collapse">收起</string>
     <string name="detail_flag">线路</string>
+    <string name="flag_address_title">线路地址</string>
+    <string name="flag_address_name">线路：%1$s</string>
+    <string name="flag_address_key">线路标识：%1$s</string>
+    <string name="flag_address_count">共 %1$d 集</string>
+    <string name="flag_address_empty">该线路暂无地址</string>
+    <string name="flag_address_copy">复制</string>
+    <string name="flag_address_close">关闭</string>
     <string name="detail_plugin">插件</string>
     <string name="detail_quality">画质</string>
     <string name="detail_play_now">立即播放</string>

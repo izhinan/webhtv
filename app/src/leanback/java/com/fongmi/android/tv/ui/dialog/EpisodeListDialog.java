@@ -586,6 +586,12 @@ public class EpisodeListDialog extends BaseAlertDialog implements FlagAdapter.On
     }
 
     @Override
+    public void onItemLongClick(Flag item) {
+        if (requireActivity() instanceof FlagAdapter.OnClickListener)
+            ((FlagAdapter.OnClickListener) requireActivity()).onItemLongClick(item);
+    }
+
+    @Override
     public void onItemClick(Episode item) {
         ((EpisodeAdapter.OnClickListener) requireActivity()).onItemClick(item);
         dismiss();

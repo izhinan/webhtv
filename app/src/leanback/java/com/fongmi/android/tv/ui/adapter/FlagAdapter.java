@@ -129,11 +129,19 @@ public class FlagAdapter extends RecyclerView.Adapter<FlagAdapter.ViewHolder> {
         holder.binding.text.setNextFocusDownId(nextFocusDown);
         holder.binding.text.setOnKeyListener(keyListener);
         holder.binding.getRoot().setOnClickListener(v -> mListener.onItemClick(item));
+        holder.binding.getRoot().setOnLongClickListener(v -> {
+            mListener.onItemLongClick(item);
+            return true;
+        });
     }
 
     public interface OnClickListener {
 
         void onItemClick(Flag item);
+
+        /** 长按线路名：展示该线路对应的播放地址。默认空实现，兼容既有 lambda。 */
+        default void onItemLongClick(Flag item) {
+        }
     }
 
     public static class ViewHolder extends RecyclerView.ViewHolder {

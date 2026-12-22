@@ -2183,6 +2183,13 @@
     <string name="detail_expand">展開</string>
     <string name="detail_collapse">收起</string>
     <string name="detail_flag">線路</string>
+    <string name="flag_address_title">線路位址</string>
+    <string name="flag_address_name">線路：%1$s</string>
+    <string name="flag_address_key">線路標識：%1$s</string>
+    <string name="flag_address_count">共 %1$d 集</string>
+    <string name="flag_address_empty">此線路暫無位址</string>
+    <string name="flag_address_copy">複製</string>
+    <string name="flag_address_close">關閉</string>
     <string name="detail_quality">畫質</string>
     <string name="detail_play_now">立即播放</string>
     <string name="detail_play_resume">繼續播放 - %1$s</string>
