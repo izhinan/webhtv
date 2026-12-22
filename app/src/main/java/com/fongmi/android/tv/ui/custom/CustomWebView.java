@@ -160,7 +160,6 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                 }
                 if (player || video || host.contains("hls") || url.contains("m3u8") || url.contains("mp4") || url.contains("video")) {
                     String referer = headerValue(headers, HttpHeaders.REFERER);
-                    String requestUa = headerValue(headers, HttpHeaders.USER_AGENT);
                     SpiderDebug.log("webview-sniff", "from=%s reqHost=%s reqPath=%s player=%s video=%s refHost=%s refPath=%s ua=%s",
                             from, host, request.getUrl().getPath(), player, video, hostOf(referer), pathOf(referer), requestUa);
                 }
