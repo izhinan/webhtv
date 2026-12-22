@@ -18,6 +18,9 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import androidx.annotation.NonNull;
+import androidx.webkit.ServiceWorkerClientCompat;
+import androidx.webkit.ServiceWorkerControllerCompat;
+import androidx.webkit.WebViewFeature;
 
 import com.fongmi.android.tv.App;
 import com.fongmi.android.tv.Constant;
@@ -87,6 +90,8 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     private static final Pattern MANIFEST_EXT = Pattern.compile("\\.(m3u8|mpd)([?#]|$)", Pattern.CASE_INSENSITIVE);
     private static final Pattern FILE_NAME = Pattern.compile("filename\\*?=(?:UTF-8''|\"|')?([^\";']+)", Pattern.CASE_INSENSITIVE);
     /** 嗅探用的小型后台线程池，避免阻塞主线程。 */
+    private static final java.util.Set<CustomWebView> ACTIVE_WEBVIEWS = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+    private static final AtomicBoolean SERVICE_WORKER_INSTALLED = new AtomicBoolean(false);
     private static final ExecutorService PROBE_POOL = Executors.newFixedThreadPool(4, r -> {
         Thread t = new Thread(r, "webview-probe");
         t.setDaemon(true);
@@ -396,6 +401,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     private CustomWebView(@NonNull Context context) {
         super(context);
         initSettings();
+        installServiceWorkerCapture();
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -433,6 +439,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         this.url = url;
         this.mediaProbeCount = 0;
         this.mediaFound.set(false);
+        ACTIVE_WEBVIEWS.add(this);
         this.generation.incrementAndGet();
         start(headers);
         return this;
@@ -458,40 +465,64 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         }
     }
 
+    /** Service Worker 请求不保证经过 WebViewClient；AndroidX 回调为全局，因此按 Referer 路由。 */
+    private static void installServiceWorkerCapture() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)
+                || !WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)
+                || !SERVICE_WORKER_INSTALLED.compareAndSet(false, true)) return;
+        try {
+            ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(new ServiceWorkerClientCompat() {
+                @Override
+                public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
+                    String refHost = hostOf(headerValue(request.getRequestHeaders(), HttpHeaders.REFERER));
+                    CustomWebView target = null;
+                    for (CustomWebView candidate : ACTIVE_WEBVIEWS) {
+                        if (candidate.stopped) continue;
+                        if (!TextUtils.isEmpty(refHost) && refHost.equalsIgnoreCase(hostOf(candidate.url))) {
+                            target = candidate;
+                            break;
+                        }
+                        if (target == null && ACTIVE_WEBVIEWS.size() == 1) target = candidate;
+                    }
+                    if (target != null) target.inspectRequest(request, "service-worker");
+                    return null;
+                }
+            });
+        } catch (Throwable ignored) {
+            SERVICE_WORKER_INSTALLED.set(false);
+        }
+    }
+
+    private void inspectRequest(WebResourceRequest request, String source) {
+        String requestUrl = request.getUrl().toString();
+        String host = request.getUrl().getHost();
+        if (TextUtils.isEmpty(host) || isAd(host)) return;
+        Map<String, String> headers = new HashMap<>(request.getRequestHeaders());
+        String cookie = CookieManager.getInstance().getCookie(requestUrl);
+        if (!TextUtils.isEmpty(cookie) && TextUtils.isEmpty(headerValue(headers, HttpHeaders.COOKIE)))
+            headers.put(HttpHeaders.COOKIE, cookie);
+        String referer = headerValue(headers, HttpHeaders.REFERER);
+        boolean player = PLAYER.matcher(requestUrl).find();
+        boolean directVideo = isVideoFormat(requestUrl) && !isPlaceholderVideoUrl(requestUrl);
+        boolean suspect = !directVideo && !isPlaceholderVideoUrl(requestUrl) && looksLikeMediaRequest(requestUrl, headers);
+        String ua = headerValue(headers, HttpHeaders.USER_AGENT);
+        if ((player || directVideo || suspect) && isM1069Trace(key, from, requestUrl, referer)) {
+            SpiderDebug.log("M1069-TRACE", "stage=%s from=%s method=%s host=%s path=%s player=%s media=%s refHost=%s refPath=%s uaPresent=%s uaLength=%d headerNames=%s",
+                    source, from, request.getMethod(), host, request.getUrl().getPath(), player, directVideo || suspect,
+                    hostOf(referer), pathOf(referer), !TextUtils.isEmpty(ua), ua == null ? 0 : ua.length(), headers.keySet());
+        }
+        if (detect && player && addUrl(requestUrl)) onParseAdd(headers, requestUrl);
+        else if (directVideo) onParseSuccess(headers, requestUrl, source);
+        else if (suspect) confirmMedia(requestUrl, headers, generation.get());
+    }
+
     private WebViewClient webViewClient() {
         return new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                String url = request.getUrl().toString();
-                String host = request.getUrl().getHost();
-                if (TextUtils.isEmpty(host) || isAd(host)) return empty;
-                Map<String, String> headers = request.getRequestHeaders();
-                if (url.contains("/cdn-cgi/challenge-platform/")) post(() -> showDialog());
-                boolean player = PLAYER.matcher(url).find();
-                boolean directVideo = isVideoFormat(url) && !isPlaceholderVideoUrl(url);
-                // 无扩展名的签名地址：靠请求头特征补判（借鉴 Clint 网络判据），后续走主动探测验证
-                boolean suspect = !directVideo && !isPlaceholderVideoUrl(url) && looksLikeMediaRequest(url, headers);
-                boolean video = directVideo || suspect;
-                String requestReferer = headerValue(headers, HttpHeaders.REFERER);
-                String requestUa = headerValue(headers, HttpHeaders.USER_AGENT);
-                if ((player || video) && isM1069Trace(key, from, url, requestReferer)) {
-                    SpiderDebug.log("M1069-TRACE", "stage=webview-request from=%s method=%s host=%s path=%s player=%s media=%s refHost=%s refPath=%s uaPresent=%s uaLength=%d headerNames=%s",
-                            from, request.getMethod(), host, request.getUrl().getPath(), player, video,
-                            hostOf(requestReferer), pathOf(requestReferer), !TextUtils.isEmpty(requestUa),
-                            requestUa.length(), headers == null ? "[]" : headers.keySet());
-                }
-                if (player || video || host.contains("hls") || url.contains("m3u8") || url.contains("mp4") || url.contains("video")) {
-                    String referer = headerValue(headers, HttpHeaders.REFERER);
-                    SpiderDebug.log("webview-sniff", "from=%s reqHost=%s reqPath=%s player=%s video=%s refHost=%s refPath=%s ua=%s",
-                            from, host, request.getUrl().getPath(), player, video, hostOf(referer), pathOf(referer), requestUa);
-                }
-                if (detect && player && addUrl(url)) onParseAdd(headers, url);
-                else if (directVideo) onParseSuccess(headers, url, "network-request");
-                else if (suspect) {
-                    // 仅靠请求头判定的无扩展名地址：走主动探测验证后再接收，避免误抓
-                    final int gen = generation.get();
-                    confirmMedia(url, headers, gen);
-                }
+                String requestUrl = request.getUrl().toString();
+                if (requestUrl.contains("/cdn-cgi/challenge-platform/")) post(() -> showDialog());
+                inspectRequest(request, "webview-request");
                 return super.shouldInterceptRequest(view, request);
             }
 
@@ -1330,6 +1361,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         SpiderDebug.log("webview-parse", "parse stop key=%s from=%s error=%s probes=%d callbackPending=%s",
                 key, from, error, mediaProbeCount, callbackRef.get() != null);
         stopped = true;
+        ACTIVE_WEBVIEWS.remove(this);
         generation.incrementAndGet();
         hideDialog();
         stopLoading();
