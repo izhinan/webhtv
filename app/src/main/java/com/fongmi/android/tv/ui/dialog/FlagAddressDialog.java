@@ -41,14 +41,14 @@ public final class FlagAddressDialog {
         List<Episode> episodes = flag.getEpisodes();
         int count = episodes == null ? 0 : episodes.size();
         if (count == 0) {
-            appendAddress(context, message, flag.getUrls(), null, allUrls, articleUrls, playerUrls);
+            appendAddress(context, message, flag.getUrls(), allUrls, articleUrls, playerUrls);
         } else {
             message.append('\\n').append(context.getString(R.string.flag_address_count, count));
             for (Episode episode : episodes) {
                 if (episode == null) continue;
                 message.append("\\n\\n");
                 if (!TextUtils.isEmpty(episode.getName())) message.append(episode.getName()).append('\\n');
-                appendAddress(context, message, episode.getUrl(), null, allUrls, articleUrls, playerUrls);
+                appendAddress(context, message, episode.getUrl(), allUrls, articleUrls, playerUrls);
             }
         }
 
@@ -73,7 +73,7 @@ public final class FlagAddressDialog {
     }
 
     private static void appendAddress(Context context, StringBuilder message, String raw,
-                                      String ignored, List<String> allUrls,
+                                      List<String> allUrls,
                                       List<String> articleUrls, List<String> playerUrls) {
         if (TextUtils.isEmpty(raw)) return;
         allUrls.add(raw);
