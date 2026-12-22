@@ -1271,7 +1271,13 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     private boolean hasMediaExtensionInQuery(String url) {
         if (TextUtils.isEmpty(url)) return false;
         String q = url.contains("?") ? url.substring(url.indexOf('?') + 1) : "";
-        return java.util.regex.Pattern.compile("(mp4|m3u8|mkv|webm|flv|mov|m4v|mpd|mp3|m4a)([&#]|$)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(q).find();
+        Matcher matcher = Pattern.compile("(?:^|[&;])(?:file|url|src|source|media|video|stream|type|format|mime|ext)=([^&#;]+)", Pattern.CASE_INSENSITIVE).matcher(q);
+        while (matcher.find()) {
+            String value = Uri.decode(matcher.group(1)).toLowerCase(Locale.ROOT);
+            if (value.matches(".*\\\\.(mp4|m3u8|mkv|webm|flv|mov|m4v|mpd|mp3|m4a|aac|ogg|opus)(?:[?#].*)?$")
+                    || value.matches("(mp4|m3u8|mkv|webm|flv|mov|m4v|mpd|mp3|m4a|aac|ogg|opus)")) return true;
+        }
+        return false;
     }
 
     private static boolean isM1069Trace(String... values) {
