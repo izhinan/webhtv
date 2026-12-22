@@ -1,0 +1,55 @@
+package com.fongmi.android.tv.utils;
+
+import android.net.Uri;
+import android.text.TextUtils;
+
+import org.json.JSONObject;
+
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * 记住每集解析到的播放直链，供长按选集时展示。
+ * key 是选集的原始地址（playId），value 是解析后的播放地址。
+ */
+public final class EpisodeAddressCache {
+
+    private static final Map<String, String> RESOLVED = new ConcurrentHashMap<>();
+
+    private EpisodeAddressCache() {
+    }
+
+    public static void put(String episodeUrl, String resolvedUrl) {
+        if (TextUtils.isEmpty(episodeUrl) || TextUtils.isEmpty(resolvedUrl)) return;
+        RESOLVED.put(episodeUrl, resolvedUrl);
+    }
+
+    public static String get(String episodeUrl) {
+        if (TextUtils.isEmpty(episodeUrl)) return "";
+        String value = RESOLVED.get(episodeUrl);
+        return value == null ? "" : value;
+    }
+
+    /**
+     * 从选集地址里解出页面地址：兼容 URL 编码的 article/player JSON，
+     * 解不出就原样返回（本身就是页面地址的情况）。
+     */
+    public static String pageAddress(String episodeUrl) {
+        if (TextUtils.isEmpty(episodeUrl)) return "";
+        try {
+            String decoded = episodeUrl.trim();
+            for (int i = 0; i < 2 && decoded.indexOf('%') >= 0; i++) {
+                String next = Uri.decode(decoded);
+                if (next.equals(decoded)) break;
+                decoded = next;
+            }
+            JSONObject json = new JSONObject(decoded);
+            String player = json.optString("player", "");
+            if (!TextUtils.isEmpty(player)) return player;
+            String article = json.optString("article", "");
+            if (!TextUtils.isEmpty(article)) return article;
+        } catch (Exception ignored) {
+        }
+        return episodeUrl;
+    }
+}

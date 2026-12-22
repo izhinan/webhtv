@@ -19,6 +19,7 @@ import com.fongmi.android.tv.bean.Vod;
 import com.fongmi.android.tv.event.CatWebEvent;
 import com.fongmi.android.tv.player.Source;
 import com.fongmi.android.tv.player.extractor.Thunder;
+import com.fongmi.android.tv.utils.EpisodeAddressCache;
 import com.fongmi.android.tv.utils.TorrentUrl;
 import com.fongmi.android.tv.player.PlaybackInputDiagnostics;
 import com.fongmi.android.tv.player.danmaku.DanmakuUrlPolicy;
@@ -432,6 +433,9 @@ public class SiteApi {
         Thunder.Request request = source.begin();
         try {
             Result result = resolvePlayer(source, request, key, flag, id, playerType, prepared);
+            if (result != null && result.getUrl() != null) {
+                EpisodeAddressCache.put(id, result.getUrl().v());
+            }
             source.publish(request, result);
             return result;
         } finally {
