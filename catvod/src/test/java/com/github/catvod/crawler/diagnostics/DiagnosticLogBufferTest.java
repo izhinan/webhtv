@@ -82,6 +82,26 @@ public class DiagnosticLogBufferTest {
         }
     }
 
+    @Test public void clearAndWaitReturnsOnlyAfterPersistenceHasBeenCleared() throws Exception {
+        Store store = new Store();
+        DiagnosticLogBuffer buffer = buffer(store);
+        buffer.add("test", "old-record", false);
+        assertTrue(buffer.clearAndWait(1000));
+        assertTrue(store.lines.isEmpty());
+        buffer.add("test", "new-record", false);
+        try (var report = buffer.export(1000)) {
+            String text = new String(report.input.readAllBytes(), StandardCharsets.UTF_8);
+            assertFalse(text.contains("old-record"));
+            assertTrue(text.contains("new-record"));
+        }
+    }
+
+    @Test public void clearAndWaitReportsPersistenceFailure() {
+        Store store = new Store(); store.failClear = true;
+        DiagnosticLogBuffer buffer = buffer(store);
+        assertFalse(buffer.clearAndWait(1000));
+    }
+
     @Test public void cursorReturnsOnlyNewRecordsAndSeparatesProcessAndClearEpoch() throws Exception {
         Store store = new Store(); DiagnosticLogBuffer buffer = buffer(store);
         buffer.add("test", "first", false);
@@ -155,8 +175,8 @@ public class DiagnosticLogBufferTest {
         final List<String> lines = new CopyOnWriteArrayList<>();
         final CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         final CountDownLatch exportEntered = new CountDownLatch(1), exportRelease = new CountDownLatch(1), exportClosed = new CountDownLatch(1);
-        volatile boolean block, fail, blockExport;
-        public void clear() { lines.clear(); }
+        volatile boolean block, fail, blockExport, failClear;
+        public void clear() throws IOException { if (failClear) throw new IOException("injected clear failure"); lines.clear(); }
         public List<String> restore(int maxBytes) { return List.of(); }
         public void append(List<String> batch, List<String> pins) throws IOException {
             entered.countDown();
