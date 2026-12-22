@@ -105,7 +105,8 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     }
 
     public CustomWebView start(String key, String from, Map<String, String> headers, String url, String click, ParseCallback callback, boolean detect) {
-        SpiderDebug.log(TAG, "key=%s, from=%s, click=%s, url=%s, headers=%s", key, from, click, url, headers);
+        SpiderDebug.log("webview-parse", "parse start key=%s from=%s click=%s pageHost=%s pagePath=%s headerNames=%s",
+                key, from, click, hostOf(url), pathOf(url), headers == null ? "[]" : headers.keySet());
         App.post(timer, Constant.TIMEOUT_PARSE_WEB);
         callbackRef.set(callback);
         this.detect = detect;
@@ -124,7 +125,10 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         this.pageHeaders = new HashMap<>(pageHeaders);
         if (!this.pageHeaders.containsKey(HttpHeaders.REFERER)) this.pageHeaders.put(HttpHeaders.REFERER, url);
         checkHeader(url, pageHeaders);
-        SpiderDebug.log("webview-parse", "page headers input=%s applied=%s ua=%s", headers == null ? "[]" : headers.keySet(), pageHeaders.keySet(), getSettings().getUserAgentString());
+        String pageReferer = headerValue(pageHeaders, HttpHeaders.REFERER);
+        SpiderDebug.log("webview-parse", "page headers input=%s applied=%s pageHost=%s pagePath=%s refHost=%s refPath=%s ua=%s",
+                headers == null ? "[]" : headers.keySet(), pageHeaders.keySet(), hostOf(url), pathOf(url),
+                hostOf(pageReferer), pathOf(pageReferer), getSettings().getUserAgentString());
         loadUrl(url, pageHeaders);
     }
 
@@ -146,8 +150,11 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                 if (url.contains("/cdn-cgi/challenge-platform/")) post(() -> showDialog());
                 boolean player = PLAYER.matcher(url).find();
                 boolean video = isVideoFormat(url) && !isPlaceholderVideoUrl(url);
-                if (SpiderDebug.isEnabled() && (player || video || host.contains("hls") || url.contains("m3u8") || url.contains("mp4") || url.contains("video"))) {
-                    SpiderDebug.log("webview-sniff", "from=%s host=%s path=%s player=%s video=%s", from, host, request.getUrl().getPath(), player, video);
+                if (player || video || host.contains("hls") || url.contains("m3u8") || url.contains("mp4") || url.contains("video")) {
+                    String referer = headerValue(headers, HttpHeaders.REFERER);
+                    String requestUa = headerValue(headers, HttpHeaders.USER_AGENT);
+                    SpiderDebug.log("webview-sniff", "from=%s reqHost=%s reqPath=%s player=%s video=%s refHost=%s refPath=%s ua=%s",
+                            from, host, request.getUrl().getPath(), player, video, hostOf(referer), pathOf(referer), requestUa);
                 }
                 if (detect && player && addUrl(url)) onParseAdd(headers, url);
                 else if (video) onParseSuccess(headers, url);
@@ -164,14 +171,17 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 if (url.equals(BLANK)) return;
-                SpiderDebug.log("webview-parse", "page finished key=%s from=%s url=%s title=%s", key, from, url, view.getTitle());
+                SpiderDebug.log("webview-parse", "page finished key=%s from=%s pageHost=%s pagePath=%s title=%s",
+                        key, from, hostOf(url), pathOf(url), view.getTitle());
                 evaluate(getScript(url), 0);
             }
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
                 super.onReceivedError(view, request, error);
-                SpiderDebug.log("webview-parse", "resource error main=%s code=%s desc=%s url=%s", request.isForMainFrame(), error.getErrorCode(), error.getDescription(), request.getUrl());
+                SpiderDebug.log("webview-parse", "resource error main=%s code=%s desc=%s reqHost=%s reqPath=%s",
+                        request.isForMainFrame(), error.getErrorCode(), error.getDescription(),
+                        request.getUrl().getHost(), request.getUrl().getPath());
             }
 
             @Override
@@ -487,13 +497,50 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         }
     }
 
+    private static String headerValue(Map<String, String> headers, String name) {
+        if (headers == null || name == null) return "";
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (name.equalsIgnoreCase(entry.getKey())) return entry.getValue() == null ? "" : entry.getValue();
+        }
+        return "";
+    }
+
+    /** Log only host/path; query strings can contain expiring signatures or account tokens. */
+    private static String hostOf(String value) {
+        if (TextUtils.isEmpty(value)) return "";
+        try {
+            String host = Uri.parse(value).getHost();
+            return host == null ? "" : host;
+        } catch (RuntimeException ignored) {
+            return "";
+        }
+    }
+
+    private static String pathOf(String value) {
+        if (TextUtils.isEmpty(value)) return "";
+        try {
+            String path = Uri.parse(value).getPath();
+            return path == null ? "" : path;
+        } catch (RuntimeException ignored) {
+            return "";
+        }
+    }
+
     private void onParseAdd(Map<String, String> headers, String url) {
+        String referer = headerValue(headers, HttpHeaders.REFERER);
+        SpiderDebug.log("webview-parse", "player frame discovered from=%s frameHost=%s framePath=%s refHost=%s refPath=%s ua=%s headerNames=%s",
+                from, hostOf(url), pathOf(url), hostOf(referer), pathOf(referer),
+                headerValue(headers, HttpHeaders.USER_AGENT), headers == null ? "[]" : headers.keySet());
         ParseCallback cb = callbackRef.get();
         if (cb == null) return;
         post(() -> CustomWebView.create(App.get()).start(key, from, headers, url, click, cb, false));
     }
 
     private void onParseSuccess(Map<String, String> headers, String url) {
+        String referer = headerValue(headers, HttpHeaders.REFERER);
+        SpiderDebug.log("webview-parse", "media candidate from=%s mediaHost=%s mediaPath=%s refHost=%s refPath=%s ua=%s headerNames=%s",
+                from, hostOf(url), pathOf(url), hostOf(referer), pathOf(referer),
+                headerValue(headers, HttpHeaders.USER_AGENT), headers == null ? "[]" : headers.keySet());
         ParseCallback cb = callbackRef.getAndSet(null);
         if (cb != null) cb.onParseSuccess(headers, url, from);
         post(() -> stop(false));
