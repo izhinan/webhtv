@@ -321,8 +321,16 @@ public class MediaSourceFactory implements MediaSource.Factory {
     @Override
     public MediaSource createMediaSource(@NonNull MediaItem mediaItem) {
         Map<String, String> headers = ExoUtil.extractHeaders(mediaItem);
-        DefaultMediaSourceFactory itemFactory = createItemMediaSourceFactory(headers);
         String url = mediaItem.requestMetadata.mediaUri != null ? mediaItem.requestMetadata.mediaUri.toString() : "";
+        if (isM1069Trace(url, headers)) {
+            String referer = headerValue(headers, "Referer");
+            String ua = headerValue(headers, "User-Agent");
+            SpiderDebug.log("M1069-TRACE", "stage=player-source mediaHost=%s mediaPath=%s refHost=%s refPath=%s uaPresent=%s uaLength=%d headerNames=%s",
+                    safeHost(url), safePath(url), safeHost(referer), safePath(referer),
+                    !ua.isEmpty(), ua.length(),
+                    headers == null ? "[]" : headers.keySet());
+        }
+        DefaultMediaSourceFactory itemFactory = createItemMediaSourceFactory(headers);
         AssFontSet fonts = assSession == null ? null : assSession.beginMediaFonts();
         if (fonts != null || mediaItem.localConfiguration != null
                 && mediaItem.localConfiguration.tag instanceof com.fongmi.android.tv.player.PlaybackDiagnosticCollector.Context) {
@@ -435,6 +443,34 @@ public class MediaSourceFactory implements MediaSource.Factory {
                 .setCacheKeyFactory(cacheKeyFactory(headers))
                 .setEventListener(PlaybackCacheMetrics.listener())
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
+    }
+
+    private static boolean isM1069Trace(String url, Map<String, String> headers) {
+        String referer = headerValue(headers, "Referer");
+        String values = (url == null ? "" : url) + " " + referer;
+        String text = values.toLowerCase(Locale.ROOT);
+        return text.contains("mens1069") || text.contains("streamtape") || text.contains("streamwish")
+                || text.contains("miixdrop") || text.contains("mixdrop");
+    }
+
+    private static String headerValue(Map<String, String> headers, String name) {
+        if (headers == null) return "";
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(name)) return entry.getValue() == null ? "" : entry.getValue();
+        }
+        return "";
+    }
+
+    private static String safeHost(String value) {
+        if (value == null || value.isEmpty()) return "";
+        try { String host = Uri.parse(value).getHost(); return host == null ? "" : host; }
+        catch (RuntimeException ignored) { return ""; }
+    }
+
+    private static String safePath(String value) {
+        if (value == null || value.isEmpty()) return "";
+        try { String path = Uri.parse(value).getPath(); return path == null ? "" : path; }
+        catch (RuntimeException ignored) { return ""; }
     }
 
     private OkHttpDataSource.Factory getHttpDataSourceFactory() {
