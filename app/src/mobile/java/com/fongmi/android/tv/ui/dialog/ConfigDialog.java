@@ -172,7 +172,7 @@ public class ConfigDialog extends BaseAlertDialog {
     }
 
     private void onChoose(View view) {
-        FileChooser.from(launcher).show();
+        FileChooser.from(launcher).showLocal();
     }
 
     private void onChooseDir(View view) {
