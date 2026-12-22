@@ -3127,7 +3127,7 @@
     <string name="plugin_panel_title">Plugin panel</string>
     <string name="crash_action_failed">Action failed. Please try again.</string>
     <string name="flag_address_article">Article URL:</string>
-    <string name="flag_address_player">Player URL:</string>
+    <string name="flag_address_player">Line URL:</string>
     <string name="flag_address_copy_article">Copy article</string>
-    <string name="flag_address_copy_player">Copy player</string>
+    <string name="flag_address_copy_player">Copy line</string>
 </resources>
