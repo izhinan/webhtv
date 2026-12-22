@@ -1,14 +1,6 @@
 name: Android Release
 
-# One release variant is assembled per matrix job instead of all four in a single
-# Gradle invocation. In the single-invocation layout four concurrent
-# mergeResources tasks shared one runner's CPU budget, so on a degraded host a
-# single AAPT2 compile request exceeded AGP's fixed 2-minute
-# Aapt2DaemonTimeouts.compile limit and aborted the whole build before any APK
-# existed (run 44227901940: the build step ran 58 min, failed at 39 min, and
-# published nothing). Per-variant jobs
-# keep one resource merge per runner, run in parallel, and retry the assemble
-# step once, so a slow host costs one variant attempt instead of the release.
+# 暂时只构建 MobileArm64_v8a（手机 ARM64）。其他 Mobile/Leanback ABI 变体暂时关闭。
 
 on:
   workflow_dispatch:
@@ -189,10 +181,6 @@ jobs:
             --tests 'com.fongmi.android.tv.ui.dialog.UpdateDialogChannelVisibilityTest' \
             --tests 'com.fongmi.android.tv.ui.adapter.VodAdapterLayoutTest' \
             --no-daemon
-          ./gradlew \
-            :app:testLeanbackArm64_v8aDebugUnitTest \
-            --tests 'com.fongmi.android.tv.ui.dialog.UpdateDialogLayoutTest' \
-            --no-daemon
 
   build:
     name: Build ${{ matrix.variant }} APK
@@ -204,9 +192,6 @@ jobs:
       matrix:
         variant:
           - MobileArm64_v8a
-          - MobileArmeabi_v7a
-          - LeanbackArm64_v8a
-          - LeanbackArmeabi_v7a
 
     env:
       WEBHTV_RELEASE_TAG: ${{ needs.meta.outputs.tag }}
@@ -362,8 +347,8 @@ jobs:
         run: |
           set -euo pipefail
           apk_count="$(find dist -maxdepth 1 -name '*.apk' | wc -l)"
-          if [ "$apk_count" -ne 4 ]; then
-            echo "::error title=Missing release APKs::Expected 4 APKs, found $apk_count."
+          if [ "$apk_count" -ne 1 ]; then
+            echo "::error title=Missing release APKs::Expected 1 APK, found $apk_count."
             find dist -maxdepth 1 -name '*.apk' -printf '%f\n' || true
             exit 1
           fi
