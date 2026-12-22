@@ -1048,10 +1048,8 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     }
 
     /**
-     * 清单（m3u8/mpd）验证与展开（移植 Clint MediaManifestParser 思路）：
-     * 抓取清单文本确认其有效性；master playlist 解析出各变体并按带宽排序。
-     * 单回调契约下：若原 URL 带 .m3u8/.mpd 扩展名则回传原 URL（播放器自己切码率最稳），
-     * 否则（无扩展名的签名清单接口）回传最高码率子流的绝对 URL。
+     * 清单（m3u8/mpd）验证：抓取有限长度的清单文本确认有效性。
+     * HLS 无扩展名 master playlist 可选取最高带宽变体；DASH 始终保留 MPD 交给播放器解析。
      */
     private void fetchManifestAndVerify(final String manifestUrl, final Map<String, String> headers, final int gen) {
         PROBE_POOL.execute(() -> {
@@ -1274,7 +1272,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         Matcher matcher = Pattern.compile("(?:^|[&;])(?:file|url|src|source|media|video|stream|type|format|mime|ext)=([^&#;]+)", Pattern.CASE_INSENSITIVE).matcher(q);
         while (matcher.find()) {
             String value = Uri.decode(matcher.group(1)).toLowerCase(Locale.ROOT);
-            if (value.matches(".*\\\\.(mp4|m3u8|mkv|webm|flv|mov|m4v|mpd|mp3|m4a|aac|ogg|opus)(?:[?#].*)?$")
+            if (value.matches(".*\\.(mp4|m3u8|mkv|webm|flv|mov|m4v|mpd|mp3|m4a|aac|ogg|opus)(?:[?#].*)?$")
                     || value.matches("(mp4|m3u8|mkv|webm|flv|mov|m4v|mpd|mp3|m4a|aac|ogg|opus)")) return true;
         }
         return false;
