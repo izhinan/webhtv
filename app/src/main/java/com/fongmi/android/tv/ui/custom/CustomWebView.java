@@ -901,7 +901,21 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         String ua = headerValue(headers, HttpHeaders.USER_AGENT);
         if (TextUtils.isEmpty(ua)) ua = Setting.getUa();
         if (!TextUtils.isEmpty(ua)) b.header(HttpHeaders.USER_AGENT, ua);
+        if (headers != null) {
+            for (Map.Entry<String, String> entry : headers.entrySet()) {
+                String name = entry.getKey(), value = entry.getValue();
+                if (TextUtils.isEmpty(name) || TextUtils.isEmpty(value)) continue;
+                String lower = name.toLowerCase(Locale.ROOT);
+                if (lower.equals("host") || lower.equals("content-length") || lower.equals("connection")
+                        || lower.equals("keep-alive") || lower.equals("proxy-connection")
+                        || lower.equals("transfer-encoding") || lower.equals("upgrade")
+                        || lower.equals("accept-encoding") || lower.equals("cookie")
+                        || lower.equals("user-agent") || lower.equals("referer") || lower.equals("range")) continue;
+                try { b.header(name, value); } catch (IllegalArgumentException ignored) {}
+            }
+        }
         String cookie = headerValue(headers, HttpHeaders.COOKIE);
+        if (TextUtils.isEmpty(cookie)) cookie = CookieManager.getInstance().getCookie(url);
         if (!TextUtils.isEmpty(cookie)) b.header(HttpHeaders.COOKIE, cookie);
     }
 
@@ -982,7 +996,9 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         if (TextUtils.isEmpty(disposition)) return null;
         Matcher m = FILE_NAME.matcher(disposition);
         if (!m.find()) return null;
-        String name = m.group(1).trim().trim('"');
+        String name = m.group(1).trim();
+        if (name.length() >= 2 && name.charAt(0) == '"' && name.charAt(name.length() - 1) == '"')
+            name = name.substring(1, name.length() - 1);
         int dot = name.lastIndexOf('.');
         return dot >= 0 && dot < name.length() - 1 ? name.substring(dot + 1).toLowerCase(Locale.ROOT) : null;
     }
@@ -1020,13 +1036,11 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
             }
             boolean hasExt = MANIFEST_EXT.matcher(manifestUrl).find();
             String chosen = manifestUrl;
-            if (!hasExt) {
-                String sub;
-                if (text.contains("#EXTM3U")) sub = bestHlsVariant(text, manifestUrl);
-                else if (text.contains("<MPD")) sub = bestDashRepresentation(text, manifestUrl);
-                else sub = null;
+            if (!hasExt && text.contains("#EXTM3U")) {
+                String sub = bestHlsVariant(text, manifestUrl);
                 if (!TextUtils.isEmpty(sub)) chosen = sub;
             }
+            // DASH 必须保留原始 MPD；BaseURL 不是独立可播放地址。
             final String result = chosen;
             post(() -> {
                 if (!stopped && gen == generation.get() && mediaFound.compareAndSet(false, true))
@@ -1044,10 +1058,19 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                 applyProbeHeaders(b, headers, url);
                 try (Response r = OkHttp.client(6000).newCall(b.build()).execute()) {
                     if (!r.isSuccessful() || r.body() == null) continue;
-                    byte[] bytes = r.body().bytes();
-                    if (bytes.length == 0) continue;
-                    return new String(bytes, 0, Math.min(bytes.length, (int) MAX_MANIFEST_BYTES),
-                            java.nio.charset.StandardCharsets.UTF_8);
+                    InputStream in = r.body().byteStream();
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[8192];
+                    long total = 0;
+                    while (total < MAX_MANIFEST_BYTES) {
+                        int count = in.read(buffer, 0, (int) Math.min(buffer.length, MAX_MANIFEST_BYTES - total));
+                        if (count < 0) break;
+                        if (count == 0) continue;
+                        out.write(buffer, 0, count);
+                        total += count;
+                    }
+                    if (total == 0) continue;
+                    return out.toString(java.nio.charset.StandardCharsets.UTF_8);
                 }
             } catch (Throwable ignored) {
             }
@@ -1087,16 +1110,9 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         return bestUrl;
     }
 
-    /** 解析 DASH MPD，返回带宽最高的 Representation 的绝对 URL。多数 DASH 用 BaseURL/模板，解析不到则返回 null。 */
+    /** DASH BaseURL 不是独立媒体；保留原始 MPD 交给播放器解析。 */
     private static String bestDashRepresentation(String text, String base) {
-        // 提取所有 <BaseURL>，优先最高的；无 BaseURL 时无法合成分片地址，返回 null 让播放器处理 mpd
-        Matcher m = Pattern.compile("<BaseURL[^>]*>([^<]+)</BaseURL>", Pattern.CASE_INSENSITIVE).matcher(text);
-        String last = null;
-        while (m.find()) {
-            String u = m.group(1).trim();
-            if (!TextUtils.isEmpty(u)) last = resolveUrl(base, u);
-        }
-        return last;
+        return null;
     }
 
     private static String resolveUrl(String base, String ref) {
@@ -1273,7 +1289,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
             String ua = headerValue(headers, HttpHeaders.USER_AGENT);
             SpiderDebug.log("M1069-TRACE", "stage=player-frame from=%s frameHost=%s framePath=%s refHost=%s refPath=%s uaPresent=%s uaLength=%d headerNames=%s",
                     from, hostOf(url), pathOf(url), hostOf(referer), pathOf(referer),
-                    !TextUtils.isEmpty(ua), ua.length(), headers == null ? "[]" : headers.keySet());
+                    !TextUtils.isEmpty(ua), ua == null ? 0 : ua.length(), headers == null ? "[]" : headers.keySet());
         }
         SpiderDebug.log("webview-parse", "player frame discovered from=%s frameHost=%s framePath=%s refHost=%s refPath=%s ua=%s headerNames=%s",
                 from, hostOf(url), pathOf(url), hostOf(referer), pathOf(referer),
@@ -1289,7 +1305,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
             String ua = headerValue(headers, HttpHeaders.USER_AGENT);
             SpiderDebug.log("M1069-TRACE", "stage=media-candidate source=%s from=%s mediaHost=%s mediaPath=%s refHost=%s refPath=%s uaPresent=%s uaLength=%d headerNames=%s",
                     source, from, hostOf(url), pathOf(url), hostOf(referer), pathOf(referer),
-                    !TextUtils.isEmpty(ua), ua.length(), headers == null ? "[]" : headers.keySet());
+                    !TextUtils.isEmpty(ua), ua == null ? 0 : ua.length(), headers == null ? "[]" : headers.keySet());
         }
         SpiderDebug.log("webview-parse", "media candidate source=%s from=%s mediaHost=%s mediaPath=%s refHost=%s refPath=%s ua=%s headerNames=%s",
                 source, from, hostOf(url), pathOf(url), hostOf(referer), pathOf(referer),
