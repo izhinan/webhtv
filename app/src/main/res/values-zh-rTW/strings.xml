@@ -3021,4 +3021,8 @@
     <string name="plugin_manager_params_too_large">參數量超出儲存上限</string>
     <string name="plugin_panel_title">外掛面板</string>
     <string name="crash_action_failed">操作失敗，請重試。</string>
+    <string name="flag_address_article">文章位址：</string>
+    <string name="flag_address_player">播放器位址：</string>
+    <string name="flag_address_copy_article">複製文章位址</string>
+    <string name="flag_address_copy_player">複製播放器位址</string>
 </resources>
