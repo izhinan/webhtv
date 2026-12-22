@@ -228,7 +228,7 @@ public class DebugLogs implements Process {
         boolean enabled = DebugLogStore.isEnabled();
         boolean temporary = DebugLogStore.isCrashSessionTemporary();
         String status = temporary ? "崩溃会话 · 自动开启" : enabled ? "记录中" : "已关闭";
-        String clear = temporary ? "" : "<button id=\"clear\" class=\"danger\" data-debug-action=\"/debug/clear\" aria-label=\"清空日志\">清空</button>";
+        String clear = temporary ? "" : "<button id=\"clear\" class=\"danger\" data-debug-action=\"/debug/clear\" onclick=\"clearDebugLogs(this)\" aria-label=\"清空日志\">清空</button>";
         String banner = temporary ? "<p class=\"crash-banner\">崩溃会话日志：崩溃界面自动开启，重启后恢复原设置；仅在本界面存活期间可下载。</p>" : "";
         return "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
                 + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">"
@@ -241,7 +241,7 @@ public class DebugLogs implements Process {
                 + "<div id=\"logs\" class=\"logs\"></div><pre id=\"raw\" class=\"fallback\">" + logs + "</pre></main>"
                 + diagnosticHtml(localUrl, lanUrl, enabled, temporary)
                 + "<button id=\"topBtn\" class=\"backtop\" type=\"button\" aria-label=\"回到顶部\" title=\"回到顶部\">↑ 顶部</button>"
-                + "<script>" + scriptEnhanced(temporary) + diagnosticScript() + toolbarScript() + "</script></body></html>";
+                + "<script>async function clearDebugLogs(button){if(!button||button.disabled)return;const meta=document.getElementById('meta');button.disabled=true;button.textContent='正在清空…';if(meta)meta.textContent='正在清空日志…';try{const response=await fetch('/debug/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',cache:'no-store'});let result={};try{result=await response.json()}catch(ignore){}if(!response.ok)throw new Error(result.message||('HTTP '+response.status));button.textContent='已清空';if(meta)meta.textContent='日志已清空';setTimeout(()=>location.reload(),500)}catch(error){button.disabled=false;button.textContent='清空';if(meta)meta.textContent='清空失败：'+(error&&error.message?error.message:'请求失败');}}</script>" + "<script>" + scriptEnhanced(temporary) + diagnosticScript() + toolbarScript() + "</script></body></html>";
     }
 
     private String css() {
