@@ -157,7 +157,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                             from, host, request.getUrl().getPath(), player, video, hostOf(referer), pathOf(referer), requestUa);
                 }
                 if (detect && player && addUrl(url)) onParseAdd(headers, url);
-                else if (video) onParseSuccess(headers, url);
+                else if (video) onParseSuccess(headers, url, "network-request");
                 return super.shouldInterceptRequest(view, request);
             }
 
@@ -408,7 +408,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                     String candidate = item.optString("u", "");
                     String kind = item.optString("k", "");
                     if (("video".equals(kind) || "resource".equals(kind)) && isHttpMediaCandidate(candidate)) {
-                        onParseSuccess(pageHeaders == null ? new HashMap<>() : new HashMap<>(pageHeaders), candidate);
+                        onParseSuccess(pageHeaders == null ? new HashMap<>() : new HashMap<>(pageHeaders), candidate, "dom-probe");
                         return;
                     }
                 }
@@ -536,10 +536,10 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         post(() -> CustomWebView.create(App.get()).start(key, from, headers, url, click, cb, false));
     }
 
-    private void onParseSuccess(Map<String, String> headers, String url) {
+    private void onParseSuccess(Map<String, String> headers, String url, String source) {
         String referer = headerValue(headers, HttpHeaders.REFERER);
-        SpiderDebug.log("webview-parse", "media candidate from=%s mediaHost=%s mediaPath=%s refHost=%s refPath=%s ua=%s headerNames=%s",
-                from, hostOf(url), pathOf(url), hostOf(referer), pathOf(referer),
+        SpiderDebug.log("webview-parse", "media candidate source=%s from=%s mediaHost=%s mediaPath=%s refHost=%s refPath=%s ua=%s headerNames=%s",
+                source, from, hostOf(url), pathOf(url), hostOf(referer), pathOf(referer),
                 headerValue(headers, HttpHeaders.USER_AGENT), headers == null ? "[]" : headers.keySet());
         ParseCallback cb = callbackRef.getAndSet(null);
         if (cb != null) cb.onParseSuccess(headers, url, from);
@@ -547,12 +547,15 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     }
 
     private void onParseError() {
+        SpiderDebug.log("webview-parse", "parse error key=%s from=%s probes=%d", key, from, mediaProbeCount);
         ParseCallback cb = callbackRef.getAndSet(null);
         if (cb != null) cb.onParseError();
     }
 
     public void stop(boolean error) {
         if (stopped) return;
+        SpiderDebug.log("webview-parse", "parse stop key=%s from=%s error=%s probes=%d callbackPending=%s",
+                key, from, error, mediaProbeCount, callbackRef.get() != null);
         stopped = true;
         hideDialog();
         stopLoading();
