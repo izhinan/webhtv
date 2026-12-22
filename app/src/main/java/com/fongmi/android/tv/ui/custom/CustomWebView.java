@@ -150,10 +150,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                     SpiderDebug.log("webview-sniff", "from=%s host=%s path=%s player=%s video=%s", from, host, request.getUrl().getPath(), player, video);
                 }
                 if (detect && player && addUrl(url)) onParseAdd(headers, url);
-                else if (video) {
-                    logMediaHeaders("network", headers, url);
-                    onParseSuccess(headers, url);
-                }
+                else if (video) onParseSuccess(headers, url);
                 return super.shouldInterceptRequest(view, request);
             }
 
@@ -401,9 +398,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                     String candidate = item.optString("u", "");
                     String kind = item.optString("k", "");
                     if (("video".equals(kind) || "resource".equals(kind)) && isHttpMediaCandidate(candidate)) {
-                        Map<String, String> probeHeaders = pageHeaders == null ? new HashMap<>() : new HashMap<>(pageHeaders);
-                        logMediaHeaders("dom", probeHeaders, candidate);
-                        onParseSuccess(probeHeaders, candidate);
+                        onParseSuccess(pageHeaders == null ? new HashMap<>() : new HashMap<>(pageHeaders), candidate);
                         return;
                     }
                 }
@@ -496,38 +491,6 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         ParseCallback cb = callbackRef.get();
         if (cb == null) return;
         post(() -> CustomWebView.create(App.get()).start(key, from, headers, url, click, cb, false));
-    }
-
-    /** 临时媒体请求头诊断：只输出 URL 的 host/path，避免泄露签名 query；不记录 Cookie。 */
-    private String safeMediaUrl(String value) {
-        if (TextUtils.isEmpty(value)) return "";
-        try {
-            Uri uri = Uri.parse(value);
-            String host = uri.getHost();
-            String path = uri.getPath();
-            return (host == null ? "" : host) + (path == null ? "" : path);
-        } catch (Throwable ignored) {
-            return "";
-        }
-    }
-
-    private String headerValue(Map<String, String> headers, String name) {
-        if (headers == null || TextUtils.isEmpty(name)) return "";
-        for (Map.Entry<String, String> entry : headers.entrySet()) {
-            if (entry.getKey() != null && name.equalsIgnoreCase(entry.getKey())) {
-                return entry.getValue() == null ? "" : entry.getValue();
-            }
-        }
-        return "";
-    }
-
-    private void logMediaHeaders(String capture, Map<String, String> headers, String mediaUrl) {
-        if (!SpiderDebug.isEnabled()) return;
-        SpiderDebug.log("media-header-diagnostic",
-                "capture=%s from=%s media=%s referer=%s ua=%s",
-                capture, from, safeMediaUrl(mediaUrl),
-                safeMediaUrl(headerValue(headers, HttpHeaders.REFERER)),
-                headerValue(headers, HttpHeaders.USER_AGENT));
     }
 
     private void onParseSuccess(Map<String, String> headers, String url) {
