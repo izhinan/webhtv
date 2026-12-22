@@ -40,10 +40,25 @@ public final class RollingDiagnosticFile implements DiagnosticLogBuffer.Persiste
 
     @Override public void clear() throws IOException {
         ensureDirectory();
-        for (int i = 0; i < limits.segments(); i++) { delete(segment(i)); delete(new File(segment(i).getPath() + ".new")); }
-        delete(pins()); delete(new File(pins().getPath() + ".new"));
-        if (!exportLeased.get()) delete(exportFile());
+        IOException failure = null;
+        for (int i = 0; i < limits.segments(); i++) {
+            try { delete(segment(i)); } catch (IOException error) { failure = appendFailure(failure, error); }
+            try { delete(new File(segment(i).getPath() + ".new")); } catch (IOException error) { failure = appendFailure(failure, error); }
+        }
+        try { delete(pins()); } catch (IOException error) { failure = appendFailure(failure, error); }
+        try { delete(new File(pins().getPath() + ".new")); } catch (IOException error) { failure = appendFailure(failure, error); }
+        // An already-open download owns this immutable snapshot until its stream is closed.
+        if (!exportLeased.get()) {
+            try { delete(exportFile()); } catch (IOException error) { failure = appendFailure(failure, error); }
+        }
         savedPins = List.of(); bytes = rotations = 0;
+        if (failure != null) throw failure;
+    }
+
+    private static IOException appendFailure(IOException failure, IOException error) {
+        if (failure == null) return error;
+        failure.addSuppressed(error);
+        return failure;
     }
 
     @Override public List<String> restore(int maxBytes) throws IOException {
