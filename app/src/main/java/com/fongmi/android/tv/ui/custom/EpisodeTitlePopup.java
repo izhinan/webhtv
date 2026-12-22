@@ -33,13 +33,15 @@ public class EpisodeTitlePopup {
         if (anchor == null || TextUtils.isEmpty(title)) return false;
         dismiss();
         MaterialTextView textView = createTextView(anchor.getContext(), title);
-        PopupWindow popup = new PopupWindow(textView, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, false);
+        // 地址可长按选中复制，弹窗需可聚焦才能弹出系统复制菜单
+        textView.setTextIsSelectable(true);
+        PopupWindow popup = new PopupWindow(textView, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true);
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popup.setOutsideTouchable(true);
         popup.setClippingEnabled(true);
         popupWindow = popup;
         showAtAnchor(anchor, textView, popup);
-        HANDLER.postDelayed(EpisodeTitlePopup::dismiss, 6000);
+        HANDLER.postDelayed(EpisodeTitlePopup::dismiss, 30000);
         return true;
     }
 
