@@ -43,6 +43,7 @@ import okhttp3.Response;
 public class ParseJob implements ParseCallback {
 
     private final AtomicBoolean done = new AtomicBoolean();
+    private volatile boolean m1069Trace;
     private final List<CustomWebView> webViews;
     private ExecutorService executor;
     private ExecutorService infinite;
@@ -100,7 +101,8 @@ public class ParseJob implements ParseCallback {
     }
 
     private void doInBackground(String key, String webUrl, String flag) throws Throwable {
-        if (isM1069Trace(key, webUrl, parse.getUrl(), parse.getName())) {
+        m1069Trace = isM1069Trace(key, webUrl, parse.getUrl(), parse.getName());
+        if (m1069Trace) {
             SpiderDebug.log("M1069-TRACE", "stage=parse-start key=%s parser=%s type=%d flag=%s pageHost=%s pagePath=%s parserHost=%s parserPath=%s headerNames=%s",
                     key, parse.getName(), parse.getType(), flag, safeHost(webUrl), safePath(webUrl),
                     safeHost(parse.getUrl()), safePath(parse.getUrl()), parse.getHeader() == null ? "[]" : parse.getHeader().keySet());
@@ -350,7 +352,7 @@ public class ParseJob implements ParseCallback {
 
     @Override
     public void onParseError() {
-        if (parse != null && isM1069Trace(parse.getUrl(), parse.getName())) {
+        if (m1069Trace || parse != null && isM1069Trace(parse.getUrl(), parse.getName())) {
             SpiderDebug.log("M1069-TRACE", "stage=parse-error parser=%s type=%d parserHost=%s parserPath=%s",
                     parse.getName(), parse.getType(), safeHost(parse.getUrl()), safePath(parse.getUrl()));
         }
