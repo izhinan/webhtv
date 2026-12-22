@@ -30,7 +30,8 @@ public final class FlagAddressDialog {
         if (context == null || flag == null) return;
         List<String> allUrls = new ArrayList<>();
         StringBuilder message = new StringBuilder();
-        message.append(context.getString(R.string.flag_address_name, flag.getShow()));
+        String flagName = flag.getShow() == null ? "" : flag.getShow().replace("播放", "").trim();
+        message.append(context.getString(R.string.flag_address_name, flagName));
         String key = flag.getFlag();
         if (!TextUtils.isEmpty(key) && !key.equals(flag.getShow())) {
             message.append('\n').append(context.getString(R.string.flag_address_key, key));
