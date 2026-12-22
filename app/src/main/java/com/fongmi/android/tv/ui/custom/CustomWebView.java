@@ -55,16 +55,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import okhttp3.Call;
-import okhttp3.Callback;
-import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 
@@ -89,6 +85,10 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
             "video/mp2t", "video/vnd.dlna.mpeg-tts", "video/iso.segment", "audio/iso.segment"));
     private static final Pattern MANIFEST_EXT = Pattern.compile("\\.(m3u8|mpd)([?#]|$)", Pattern.CASE_INSENSITIVE);
     private static final Pattern FILE_NAME = Pattern.compile("filename\\*?=(?:UTF-8''|\"|')?([^\";']+)", Pattern.CASE_INSENSITIVE);
+    /** query 里的媒体参数名（只认这些键，避免 ?q=mp4 之类误判）。 */
+    private static final Pattern QUERY_MEDIA_KEY = Pattern.compile(
+            "(?:^|[&;])(?:file|fileurl|file_url|url|src|source|media|video|vid|v|stream|path|type|format|mime|ext|name|download|key)=([^&#;]+)",
+            Pattern.CASE_INSENSITIVE);
     /** 嗅探用的小型后台线程池，避免阻塞主线程。 */
     private static final java.util.Set<CustomWebView> ACTIVE_WEBVIEWS = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
     private static final AtomicBoolean SERVICE_WORKER_INSTALLED = new AtomicBoolean(false);
@@ -379,15 +379,15 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     /** 调用方指定的嗅探正则（猫源 /msg 的 sniff 会带 rule）；为空时用默认判定。 */
     private Pattern sniff;
     private LinkedHashSet<String> urls;
-    private WebResourceResponse empty;
     private WebDialog dialog;
     private Runnable timer;
-    private boolean stopped;
+    /** Service Worker 回调线程会读取该字段，需要 volatile 保证可见性。 */
+    private volatile boolean stopped;
     private boolean detect;
     private String click;
     private String from;
     private String key;
-    private String url;
+    private volatile String url;
     private Map<String, String> pageHeaders;
     private int mediaProbeCount;
     private final AtomicBoolean mediaFound = new AtomicBoolean(false);
@@ -408,7 +408,6 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     private void initSettings() {
         timer = () -> stop(true);
         urls = new LinkedHashSet<>();
-        empty = new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream("".getBytes()));
         WebViewUtil.configureBase(this, "parse");
         WebSettings setting = getSettings();
         setting.setSupportZoom(true);
@@ -484,7 +483,16 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                         }
                         if (target == null && ACTIVE_WEBVIEWS.size() == 1) target = candidate;
                     }
-                    if (target != null) target.inspectRequest(request, "service-worker");
+                    if (target == null) {
+                        // 多 WebView 并发且 SW 请求不带 Referer 时无法判定归属，跳过以免串台；只记录可能是媒体的请求
+                        String reqUrl = request.getUrl().toString();
+                        if (Sniffer.isVideoFormat(reqUrl) || PLAYER.matcher(reqUrl).find())
+                            SpiderDebug.log("webview-parse", "service-worker candidate skipped (ambiguous owner) url=%s", request.getUrl());
+                        return null;
+                    }
+                    String host = request.getUrl().getHost();
+                    if (TextUtils.isEmpty(host) || target.isAd(host, true)) return emptyResponse();
+                    target.inspectRequest(request, "service-worker");
                     return null;
                 }
             });
@@ -496,8 +504,9 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     private void inspectRequest(WebResourceRequest request, String source) {
         String requestUrl = request.getUrl().toString();
         String host = request.getUrl().getHost();
-        if (TextUtils.isEmpty(host) || isAd(host)) return;
-        Map<String, String> headers = new HashMap<>(request.getRequestHeaders());
+        if (TextUtils.isEmpty(host)) return;
+        Map<String, String> reqHeaders = request.getRequestHeaders();
+        Map<String, String> headers = reqHeaders == null ? new HashMap<>() : new HashMap<>(reqHeaders);
         String cookie = CookieManager.getInstance().getCookie(requestUrl);
         if (!TextUtils.isEmpty(cookie) && TextUtils.isEmpty(headerValue(headers, HttpHeaders.COOKIE)))
             headers.put(HttpHeaders.COOKIE, cookie);
@@ -521,6 +530,9 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 String requestUrl = request.getUrl().toString();
+                String host = request.getUrl().getHost();
+                // 广告/空 host 必须先拦掉：返回空响应，且 isAd(record=true) 才记拦截统计
+                if (TextUtils.isEmpty(host) || isAd(host, true)) return emptyResponse();
                 if (requestUrl.contains("/cdn-cgi/challenge-platform/")) post(() -> showDialog());
                 inspectRequest(request, "webview-request");
                 return super.shouldInterceptRequest(view, request);
@@ -1048,29 +1060,36 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     }
 
     /**
-     * 清单（m3u8/mpd）验证：抓取有限长度的清单文本确认有效性。
-     * HLS 无扩展名 master playlist 可选取最高带宽变体；DASH 始终保留 MPD 交给播放器解析。
+     * 清单（m3u8/mpd）验证：抓取有限长度的清单文本，确认内容确实是 HLS/DASH 清单。
+     * 校验通过后回传原始清单 URL，变体选择、音轨和分片模板交给播放器处理。
      */
     private void fetchManifestAndVerify(final String manifestUrl, final Map<String, String> headers, final int gen) {
         PROBE_POOL.execute(() -> {
             if (stopped || gen != generation.get()) return;
             String text = fetchText(manifestUrl, headers);
             if (TextUtils.isEmpty(text)) {
-                // 抓不到清单正文：若已确认是媒体就不阻塞，回传原地址让播放器尝试
+                // 抓不到清单正文（网络失败/鉴权拒绝）：不阻塞，回传原地址让播放器尝试
                 post(() -> {
                     if (!stopped && gen == generation.get() && mediaFound.compareAndSet(false, true))
                         onParseSuccess(headers, manifestUrl, "manifest-unverified");
                 });
                 return;
             }
-            // HLS master 和 DASH MPD 都保留原始清单，让播放器处理变体、音轨及分片模板。
-            // 不把某个 variant/BaseURL 当作完整播放源，避免丢失独立音轨或 DASH SegmentTemplate。
-            final String result = manifestUrl;
+            if (!isPlaylistText(text)) {
+                // 有响应但不是清单（例如 200 的 HTML 错误页/防盗链页）：拒绝，继续尝试其它候选
+                SpiderDebug.log("webview-parse", "manifest rejected (not playlist) key=%s from=%s manifestHost=%s manifestPath=%s",
+                        key, from, hostOf(manifestUrl), pathOf(manifestUrl));
+                return;
+            }
             post(() -> {
                 if (!stopped && gen == generation.get() && mediaFound.compareAndSet(false, true))
-                    onParseSuccess(headers, result, "manifest-parsed");
+                    onParseSuccess(headers, manifestUrl, "manifest-parsed");
             });
         });
+    }
+
+    private static boolean isPlaylistText(String text) {
+        return text != null && (text.contains("#EXTM3U") || text.contains("<MPD"));
     }
 
     /** 抓取文本，先带 Range 再退回全量，最多 MAX_MANIFEST_BYTES。 */
@@ -1094,65 +1113,14 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                         total += count;
                     }
                     if (total == 0) continue;
-                    return out.toString(java.nio.charset.StandardCharsets.UTF_8);
+                    // 注意：ByteArrayOutputStream.toString(Charset) 是 API 33 才有的重载，
+                    // minSdk 24 必须用 API 1 就存在的 String 重载，否则旧设备会 NoSuchMethodError。
+                    return out.toString(java.nio.charset.StandardCharsets.UTF_8.name());
                 }
             } catch (Throwable ignored) {
             }
         }
         return null;
-    }
-
-    /** 解析 HLS master playlist，返回带宽最高的变体绝对 URL；media playlist 返回 null。 */
-    private static String bestHlsVariant(String text, String base) {
-        if (!text.contains("#EXT-X-STREAM-INF")) return null;
-        String bestUrl = null;
-        long bestBw = -1;
-        String[] lines = text.split("\\r?\\n");
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i].trim();
-            if (!line.startsWith("#EXT-X-STREAM-INF:")) continue;
-            long bw = -1;
-            Matcher bm = Pattern.compile("BANDWIDTH=(\\d+)").matcher(line);
-            if (bm.find()) {
-                try { bw = Long.parseLong(bm.group(1)); } catch (Exception ignored) {}
-            }
-            // 变体 URL 是紧跟属性行之后第一个非空、非注释行
-            String variant = null;
-            for (int j = i + 1; j < lines.length; j++) {
-                String nx = lines[j].trim();
-                if (nx.isEmpty()) continue;
-                if (nx.startsWith("#")) { i = j; continue; }
-                variant = nx;
-                i = j;
-                break;
-            }
-            if (!TextUtils.isEmpty(variant) && bw > bestBw) {
-                bestBw = bw;
-                bestUrl = resolveUrl(base, variant);
-            }
-        }
-        return bestUrl;
-    }
-
-    /** DASH BaseURL 不是独立媒体；保留原始 MPD 交给播放器解析。 */
-    private static String bestDashRepresentation(String text, String base) {
-        return null;
-    }
-
-    private static String resolveUrl(String base, String ref) {
-        if (ref.startsWith("http://") || ref.startsWith("https://")) return ref;
-        try {
-            java.net.URI b = java.net.URI.create(base);
-            return b.resolve(ref).toString();
-        } catch (Throwable ignored) {
-            if (ref.startsWith("/")) {
-                try {
-                    java.net.URI b = java.net.URI.create(base);
-                    return b.getScheme() + "://" + b.getAuthority() + ref;
-                } catch (Throwable ignored2) {}
-            }
-            return ref;
-        }
     }
 
     private boolean isHttpMediaCandidate(String candidate) {
@@ -1166,12 +1134,22 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         return lower.contains("/404_") || lower.contains("/404.mp4") || lower.contains("/error.mp4");
     }
 
-    private boolean isAd(String host) {
+    private static WebResourceResponse emptyResponse() {
+        return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream("".getBytes()));
+    }
+
+    /**
+     * @param record 是否记录广告拦截统计。只有真正阻断请求时才传 true，
+     *               避免出现“统计已拦截、请求实际放行”的假数据。
+     */
+    private boolean isAd(String host, boolean record) {
+        if (TextUtils.isEmpty(host)) return false;
         for (String ad : RuleConfig.get().getAds()) {
             if (Util.containOrMatch(host, ad)) {
-                // 记录拦截统计
-                String ruleId = findRuleIdByAdPattern(ad);
-                AdBlockStatsStore.recordBlock(key, ruleId);
+                if (record) {
+                    String ruleId = findRuleIdByAdPattern(ad);
+                    AdBlockStatsStore.recordBlock(key, ruleId);
+                }
                 return true;
             }
         }
@@ -1264,7 +1242,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     private boolean hasMediaExtensionInQuery(String url) {
         if (TextUtils.isEmpty(url)) return false;
         String q = url.contains("?") ? url.substring(url.indexOf('?') + 1) : "";
-        Matcher matcher = Pattern.compile("(?:^|[&;])(?:file|url|src|source|media|video|stream|type|format|mime|ext)=([^&#;]+)", Pattern.CASE_INSENSITIVE).matcher(q);
+        Matcher matcher = QUERY_MEDIA_KEY.matcher(q);
         while (matcher.find()) {
             String value = Uri.decode(matcher.group(1)).toLowerCase(Locale.ROOT);
             if (value.matches(".*\\.(mp4|m3u8|mkv|webm|flv|mov|m4v|mpd|mp3|m4a|aac|ogg|opus)(?:[?#].*)?$")
