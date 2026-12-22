@@ -150,6 +150,14 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                 if (url.contains("/cdn-cgi/challenge-platform/")) post(() -> showDialog());
                 boolean player = PLAYER.matcher(url).find();
                 boolean video = isVideoFormat(url) && !isPlaceholderVideoUrl(url);
+                String requestReferer = headerValue(headers, HttpHeaders.REFERER);
+                String requestUa = headerValue(headers, HttpHeaders.USER_AGENT);
+                if ((player || video) && isM1069Trace(key, from, url, requestReferer)) {
+                    SpiderDebug.log("M1069-TRACE", "stage=webview-request from=%s method=%s host=%s path=%s player=%s media=%s refHost=%s refPath=%s uaPresent=%s uaLength=%d headerNames=%s",
+                            from, request.getMethod(), host, request.getUrl().getPath(), player, video,
+                            hostOf(requestReferer), pathOf(requestReferer), !TextUtils.isEmpty(requestUa),
+                            requestUa.length(), headers == null ? "[]" : headers.keySet());
+                }
                 if (player || video || host.contains("hls") || url.contains("m3u8") || url.contains("mp4") || url.contains("video")) {
                     String referer = headerValue(headers, HttpHeaders.REFERER);
                     String requestUa = headerValue(headers, HttpHeaders.USER_AGENT);
@@ -497,6 +505,17 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         }
     }
 
+    private static boolean isM1069Trace(String... values) {
+        if (values == null) return false;
+        for (String value : values) {
+            if (value == null) continue;
+            String text = value.toLowerCase(java.util.Locale.ROOT);
+            if (text.contains("mens1069") || text.contains("streamtape") || text.contains("streamwish")
+                    || text.contains("miixdrop") || text.contains("mixdrop")) return true;
+        }
+        return false;
+    }
+
     private static String headerValue(Map<String, String> headers, String name) {
         if (headers == null || name == null) return "";
         for (Map.Entry<String, String> entry : headers.entrySet()) {
@@ -528,6 +547,12 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
 
     private void onParseAdd(Map<String, String> headers, String url) {
         String referer = headerValue(headers, HttpHeaders.REFERER);
+        if (isM1069Trace(key, from, url, referer)) {
+            String ua = headerValue(headers, HttpHeaders.USER_AGENT);
+            SpiderDebug.log("M1069-TRACE", "stage=player-frame from=%s frameHost=%s framePath=%s refHost=%s refPath=%s uaPresent=%s uaLength=%d headerNames=%s",
+                    from, hostOf(url), pathOf(url), hostOf(referer), pathOf(referer),
+                    !TextUtils.isEmpty(ua), ua.length(), headers == null ? "[]" : headers.keySet());
+        }
         SpiderDebug.log("webview-parse", "player frame discovered from=%s frameHost=%s framePath=%s refHost=%s refPath=%s ua=%s headerNames=%s",
                 from, hostOf(url), pathOf(url), hostOf(referer), pathOf(referer),
                 headerValue(headers, HttpHeaders.USER_AGENT), headers == null ? "[]" : headers.keySet());
@@ -538,6 +563,12 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
 
     private void onParseSuccess(Map<String, String> headers, String url, String source) {
         String referer = headerValue(headers, HttpHeaders.REFERER);
+        if (isM1069Trace(key, from, url, referer)) {
+            String ua = headerValue(headers, HttpHeaders.USER_AGENT);
+            SpiderDebug.log("M1069-TRACE", "stage=media-candidate source=%s from=%s mediaHost=%s mediaPath=%s refHost=%s refPath=%s uaPresent=%s uaLength=%d headerNames=%s",
+                    source, from, hostOf(url), pathOf(url), hostOf(referer), pathOf(referer),
+                    !TextUtils.isEmpty(ua), ua.length(), headers == null ? "[]" : headers.keySet());
+        }
         SpiderDebug.log("webview-parse", "media candidate source=%s from=%s mediaHost=%s mediaPath=%s refHost=%s refPath=%s ua=%s headerNames=%s",
                 source, from, hostOf(url), pathOf(url), hostOf(referer), pathOf(referer),
                 headerValue(headers, HttpHeaders.USER_AGENT), headers == null ? "[]" : headers.keySet());
@@ -547,6 +578,10 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     }
 
     private void onParseError() {
+        if (isM1069Trace(key, from, url)) {
+            SpiderDebug.log("M1069-TRACE", "stage=webview-parse-error key=%s from=%s pageHost=%s pagePath=%s probes=%d",
+                    key, from, hostOf(url), pathOf(url), mediaProbeCount);
+        }
         SpiderDebug.log("webview-parse", "parse error key=%s from=%s probes=%d", key, from, mediaProbeCount);
         ParseCallback cb = callbackRef.getAndSet(null);
         if (cb != null) cb.onParseError();
