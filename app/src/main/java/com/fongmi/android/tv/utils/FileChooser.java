@@ -80,6 +80,16 @@ public class FileChooser {
         }
     }
 
+    /**
+     * 配置文件可能引用同目录的相对 JS 脚本（例如 ./spider.js）。
+     * 系统 ACTION_OPEN_DOCUMENT 只返回被选中的单个 content:// 文档，
+     * 无法可靠保留其兄弟文件，因此配置导入固定使用应用内文件浏览器，
+     * 让 FileActivity 返回原始 file:// 路径。
+     */
+    public void showLocal() {
+        launcher.launch(new Intent(App.get(), FileActivity.class));
+    }
+
     public void showDirectory() {
         launcher.launch(new Intent(App.get(), FileActivity.class).putExtra("select_dir", true));
     }
