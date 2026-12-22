@@ -1063,14 +1063,9 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                 });
                 return;
             }
-            boolean hasExt = MANIFEST_EXT.matcher(manifestUrl).find();
-            String chosen = manifestUrl;
-            if (!hasExt && text.contains("#EXTM3U")) {
-                String sub = bestHlsVariant(text, manifestUrl);
-                if (!TextUtils.isEmpty(sub)) chosen = sub;
-            }
-            // DASH 必须保留原始 MPD；BaseURL 不是独立可播放地址。
-            final String result = chosen;
+            // HLS master 和 DASH MPD 都保留原始清单，让播放器处理变体、音轨及分片模板。
+            // 不把某个 variant/BaseURL 当作完整播放源，避免丢失独立音轨或 DASH SegmentTemplate。
+            final String result = manifestUrl;
             post(() -> {
                 if (!stopped && gen == generation.get() && mediaFound.compareAndSet(false, true))
                     onParseSuccess(headers, result, "manifest-parsed");
