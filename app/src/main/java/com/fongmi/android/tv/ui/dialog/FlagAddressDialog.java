@@ -33,7 +33,7 @@ public final class FlagAddressDialog {
         message.append(context.getString(R.string.flag_address_name, flag.getShow()));
         String key = flag.getFlag();
         if (!TextUtils.isEmpty(key) && !key.equals(flag.getShow())) {
-            message.append('\\n').append(context.getString(R.string.flag_address_key, key));
+            message.append('\n').append(context.getString(R.string.flag_address_key, key));
         }
 
         List<Episode> episodes = flag.getEpisodes();
@@ -41,16 +41,16 @@ public final class FlagAddressDialog {
         if (count == 0) {
             appendAddress(context, message, flag.getUrls(), allUrls);
         } else {
-            message.append('\\n').append(context.getString(R.string.flag_address_count, count));
+            message.append('\n').append(context.getString(R.string.flag_address_count, count));
             for (Episode episode : episodes) {
                 if (episode == null) continue;
-                message.append("\\n\\n");
-                if (!TextUtils.isEmpty(episode.getName())) message.append(episode.getName()).append('\\n');
+                message.append("\n\n");
+                if (!TextUtils.isEmpty(episode.getName())) message.append(episode.getName()).append('\n');
                 appendAddress(context, message, episode.getUrl(), allUrls);
             }
         }
 
-        if (allUrls.isEmpty()) message.append("\\n\\n").append(context.getString(R.string.flag_address_empty));
+        if (allUrls.isEmpty()) message.append("\n\n").append(context.getString(R.string.flag_address_empty));
         AlertDialog dialog = new WebHtvAlertDialogBuilder(context)
                 .setTitle(R.string.flag_address_title)
                 .setMessage(message.toString())
@@ -74,12 +74,12 @@ public final class FlagAddressDialog {
         }
         if (!TextUtils.isEmpty(pair.article)) {
             message.append(context.getString(R.string.flag_address_article))
-                    .append('\\n').append(pair.article);
+                    .append('\n').append(pair.article);
         }
         if (!TextUtils.isEmpty(pair.player)) {
-            if (!TextUtils.isEmpty(pair.article)) message.append("\\n\\n");
+            if (!TextUtils.isEmpty(pair.article)) message.append("\n\n");
             message.append(context.getString(R.string.flag_address_player))
-                    .append('\\n').append(pair.player);
+                    .append('\n').append(pair.player);
         }
         if (TextUtils.isEmpty(pair.article) && TextUtils.isEmpty(pair.player)) message.append(raw);
     }
