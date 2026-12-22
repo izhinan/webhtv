@@ -95,6 +95,7 @@ public final class DiagnosticLogBuffer implements AutoCloseable {
     private Thread writer;
     private volatile boolean enabled;
     private boolean stopped, clearPending, restorePending, restoredHistory;
+    private long clearCompletedGeneration, clearFailedGeneration;
     private int queueBytes, memoryBytes, pinnedBytes, highWatermark;
     private volatile long generation = 1;
     private long sequence, version, droppedNormal, droppedCritical, evictedMemory, evictedPinned;
@@ -132,6 +133,32 @@ public final class DiagnosticLogBuffer implements AutoCloseable {
 
     public void disable() { synchronized (lock) { enabled = false; clearLocked(); } }
     public void clear() { synchronized (lock) { clearLocked(); } }
+
+    /**
+     * Clears every persistence layer and waits until the single writer has finished the disk
+     * operation. Producers remain non-blocking; callers must not report success before this returns.
+     */
+    public boolean clearAndWait(long timeoutMillis) {
+        if (Thread.currentThread() == writer) return false;
+        final long target;
+        final long deadline = System.nanoTime() + Math.max(1, timeoutMillis) * 1_000_000L;
+        synchronized (lock) {
+            clearLocked();
+            target = generation;
+            lock.notifyAll();
+            while (clearCompletedGeneration < target && clearFailedGeneration < target && !stopped) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0) return false;
+                try {
+                    TimeUnit.NANOSECONDS.timedWait(lock, remaining);
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+            return clearCompletedGeneration >= target && clearFailedGeneration < target;
+        }
+    }
 
     private void clearLocked() {
         generation++;
@@ -406,7 +433,13 @@ public final class DiagnosticLogBuffer implements AutoCloseable {
                 pins = pinnedLinesLocked();
             }
             try {
-                if (clear) persistence.clear();
+                if (clear) {
+                    persistence.clear();
+                    synchronized (lock) {
+                        clearCompletedGeneration = Math.max(clearCompletedGeneration, epoch);
+                        lock.notifyAll();
+                    }
+                }
                 if (restore) {
                     List<String> history = persistence.restore(limits.memoryBytes);
                     synchronized (lock) {
@@ -445,6 +478,10 @@ public final class DiagnosticLogBuffer implements AutoCloseable {
                 }
             } catch (Exception error) {
                 synchronized (lock) {
+                    if (clear) {
+                        clearFailedGeneration = Math.max(clearFailedGeneration, epoch);
+                        lastWriteError = error.getClass().getSimpleName();
+                    }
                     if (epoch == generation) {
                         if (report == null) { writeFailures++; lastWriteError = error.getClass().getSimpleName(); }
                         else exportFailures++;
