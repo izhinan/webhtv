@@ -412,6 +412,7 @@ public final class DiagnosticLogBuffer implements AutoCloseable {
             boolean clear, restore;
             long epoch;
             ExportRequest report = null;
+            boolean clearSucceeded = false;
             synchronized (lock) {
                 while (!stopped && !clearPending && !restorePending && queue.isEmpty() && exportRequest == null) {
                     boolean timed = persistence.needsTick();
@@ -435,6 +436,7 @@ public final class DiagnosticLogBuffer implements AutoCloseable {
             try {
                 if (clear) {
                     persistence.clear();
+                    clearSucceeded = true;
                     synchronized (lock) {
                         clearCompletedGeneration = Math.max(clearCompletedGeneration, epoch);
                         lock.notifyAll();
@@ -478,7 +480,7 @@ public final class DiagnosticLogBuffer implements AutoCloseable {
                 }
             } catch (Exception error) {
                 synchronized (lock) {
-                    if (clear) {
+                    if (clear && !clearSucceeded) {
                         clearFailedGeneration = Math.max(clearFailedGeneration, epoch);
                         lastWriteError = error.getClass().getSimpleName();
                     }
