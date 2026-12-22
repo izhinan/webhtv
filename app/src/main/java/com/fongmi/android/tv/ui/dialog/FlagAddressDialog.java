@@ -11,7 +11,6 @@ import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.bean.Flag;
 import com.fongmi.android.tv.theme.WebHtvAlertDialogBuilder;
-import com.fongmi.android.tv.utils.Util;
 
 import org.json.JSONObject;
 
@@ -55,7 +54,7 @@ public final class FlagAddressDialog {
         AlertDialog dialog = new WebHtvAlertDialogBuilder(context)
                 .setTitle(R.string.flag_address_title)
                 .setMessage(message.toString())
-                .setNegativeButton(R.string.flag_address_close, null)
+                .setPositiveButton(R.string.flag_address_close, null)
                 .create();
         dialog.setOnShowListener(d -> {
             TextView messageView = dialog.findViewById(android.R.id.message);
