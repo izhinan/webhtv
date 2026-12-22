@@ -203,10 +203,8 @@ jobs:
       fail-fast: false
       matrix:
         variant:
+          # 暂时只产出 mobile arm64-v8a，其他版本先取消
           - MobileArm64_v8a
-          - MobileArmeabi_v7a
-          - LeanbackArm64_v8a
-          - LeanbackArmeabi_v7a
 
     env:
       WEBHTV_RELEASE_TAG: ${{ needs.meta.outputs.tag }}
@@ -336,6 +334,8 @@ jobs:
 
   publish:
     name: Publish release
+    # 暂时不发 release，只产出构建产物
+    if: false
     needs: [meta, test, build]
     runs-on: ubuntu-latest
     timeout-minutes: 45
