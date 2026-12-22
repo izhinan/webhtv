@@ -92,6 +92,10 @@ public final class DebugLogDialog {
     }
 
     private static void export(FragmentActivity activity) {
+        if (!SpiderDebug.isEnabled()) {
+            Notify.show("请先开启调试日志后再导出");
+            return;
+        }
         Notify.show("正在准备日志...");
         Task.execute(() -> {
             File file = new File(activity.getCacheDir(), "webhtv-debug-" + System.currentTimeMillis() + ".txt");
