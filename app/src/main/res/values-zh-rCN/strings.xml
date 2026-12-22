@@ -3119,7 +3119,7 @@
     <string name="plugin_panel_title">插件面板</string>
     <string name="crash_action_failed">操作失败，请重试。</string>
     <string name="flag_address_article">文章地址：</string>
-    <string name="flag_address_player">播放器地址：</string>
+    <string name="flag_address_player">线路地址：</string>
     <string name="flag_address_copy_article">复制文章地址</string>
-    <string name="flag_address_copy_player">复制播放器地址</string>
+    <string name="flag_address_copy_player">复制线路地址</string>
 </resources>
