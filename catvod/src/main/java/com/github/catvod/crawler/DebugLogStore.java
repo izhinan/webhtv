@@ -233,10 +233,17 @@ public class DebugLogStore {
     public static long captureGeneration() { return buffer == null ? 0 : buffer.generation(); }
 
     public static synchronized void clear() {
+        clearAndWait(5000);
+    }
+
+    /** Stop any bounded capture, then wait for all diagnostic persistence layers to clear. */
+    public static synchronized boolean clearAndWait(long timeoutMillis) {
         com.github.catvod.crawler.diagnostics.DiagnosticCapture.stop("diagnostics-cleared");
         DiagnosticLogBuffer current = buffer;
-        if (current == null) return;
-        current.clear();
+        if (current == null) return true;
+        boolean cleared = current.clearAndWait(timeoutMillis);
+        // Start a fresh collection even if disk cleanup failed, but never report that failure as success.
         if (enabled) beginCollection("clear");
+        return cleared;
     }
 }
