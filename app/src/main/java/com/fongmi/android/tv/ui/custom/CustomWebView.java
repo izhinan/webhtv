@@ -50,6 +50,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -391,6 +392,11 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
     private Map<String, String> pageHeaders;
     private int mediaProbeCount;
     private final AtomicBoolean mediaFound = new AtomicBoolean(false);
+    private final Map<String, MediaCandidate> mediaCandidates = new LinkedHashMap<>();
+    private Runnable candidateFinalize;
+    private long firstCandidateAt;
+    private static final long CANDIDATE_QUIET_MS = 1800L;
+    private static final long CANDIDATE_MAX_WAIT_MS = 5000L;
     /** 探测代际，stop 时自增，避免上一页/已停止的异步探测结果回调污染。 */
     private final AtomicInteger generation = new AtomicInteger();
 
@@ -438,6 +444,10 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
         this.url = url;
         this.mediaProbeCount = 0;
         this.mediaFound.set(false);
+        this.mediaCandidates.clear();
+        this.firstCandidateAt = 0L;
+        if (candidateFinalize != null) removeCallbacks(candidateFinalize);
+        candidateFinalize = null;
         ACTIVE_WEBVIEWS.add(this);
         this.generation.incrementAndGet();
         start(headers);
@@ -521,7 +531,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                     hostOf(referer), pathOf(referer), !TextUtils.isEmpty(ua), ua == null ? 0 : ua.length(), headers.keySet());
         }
         if (detect && player && addUrl(requestUrl)) onParseAdd(headers, requestUrl);
-        else if (directVideo) onParseSuccess(headers, requestUrl, source);
+        else if (directVideo) recordMediaCandidate(headers, requestUrl, source);
         else if (suspect) confirmMedia(requestUrl, headers, generation.get());
     }
 
@@ -803,7 +813,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                 for (String c : direct) {
                     if (mediaFound.get()) break;
                     if (MANIFEST_EXT.matcher(c).find()) fetchManifestAndVerify(c, headers, gen);
-                    else if (mediaFound.compareAndSet(false, true)) onParseSuccess(headers, c, "dom-probe");
+                    else recordMediaCandidate(headers, c, "dom-probe");
                 }
                 // 2) 无扩展名候选：主动探测（HEAD→RangedGet→magic bytes）
                 int probes = 0;
@@ -815,7 +825,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                 // 3) 只有字幕时才回退接收字幕（聊胜于无）
                 if (!mediaFound.get() && !subtitles.isEmpty()) {
                     String c = subtitles.get(0);
-                    if (mediaFound.compareAndSet(false, true)) onParseSuccess(headers, c, "dom-probe-subtitle");
+                    recordMediaCandidate(headers, c, "dom-probe-subtitle");
                 }
             } catch (Throwable ignored) {
             }
@@ -880,9 +890,7 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                     // 这里不能提前置 true，否则清单验证完成时 CAS 永远失败。
                     fetchManifestAndVerify(candidate, headers, gen);
                 } else if ("video".equals(finalKind) || "audio".equals(finalKind)) {
-                    if (mediaFound.compareAndSet(false, true)) {
-                        onParseSuccess(headers, candidate, "probe-" + finalKind);
-                    }
+                    recordMediaCandidate(headers, candidate, "probe-" + finalKind);
                 }
             });
         });
@@ -1070,8 +1078,8 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
             if (TextUtils.isEmpty(text)) {
                 // 抓不到清单正文（网络失败/鉴权拒绝）：不阻塞，回传原地址让播放器尝试
                 post(() -> {
-                    if (!stopped && gen == generation.get() && mediaFound.compareAndSet(false, true))
-                        onParseSuccess(headers, manifestUrl, "manifest-unverified");
+                    if (!stopped && gen == generation.get())
+                        recordMediaCandidate(headers, manifestUrl, "manifest-unverified");
                 });
                 return;
             }
@@ -1082,8 +1090,8 @@ public class CustomWebView extends WebView implements DialogInterface.OnDismissL
                 return;
             }
             post(() -> {
-                if (!stopped && gen == generation.get() && mediaFound.compareAndSet(false, true))
-                    onParseSuccess(headers, manifestUrl, "manifest-parsed");
+                if (!stopped && gen == generation.get())
+                    recordMediaCandidate(headers, manifestUrl, "manifest-parsed");
             });
         });
     }
