@@ -122,8 +122,20 @@ public final class IncidentDiagnosticFile implements DiagnosticLogBuffer.Persist
         updateBytes(); return delegate.restore(maxBytes);
     }
     @Override public void clear() throws IOException {
-        delegate.clear(); active = false; recent.clear(); pending.clear(); recentBytes = pendingBytes = 0;
-        for (int i = 0; i < 3; i++) delete(file(i)); delete(new File(file(0).getPath() + ".new")); diskBytes = 0;
+        IOException failure = null;
+        try { delegate.clear(); } catch (IOException error) { failure = error; }
+        // Clear the incident window even when the rolling timeline has a filesystem error.
+        active = false; recent.clear(); pending.clear(); recentBytes = pendingBytes = 0;
+        for (int i = 0; i < 3; i++) {
+            try { delete(file(i)); } catch (IOException error) {
+                if (failure == null) failure = error; else failure.addSuppressed(error);
+            }
+        }
+        try { delete(pendingFile()); } catch (IOException error) {
+            if (failure == null) failure = error; else failure.addSuppressed(error);
+        }
+        diskBytes = 0;
+        if (failure != null) throw failure;
     }
     private void updateBytes() { diskBytes = pendingFile().length(); for (int i = 0; i < 3; i++) diskBytes += file(i).length(); }
     @Override public long bytes() { return delegate.bytes() + diskBytes; }
