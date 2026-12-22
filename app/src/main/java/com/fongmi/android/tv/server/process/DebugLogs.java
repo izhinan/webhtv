@@ -55,7 +55,9 @@ public class DebugLogs implements Process {
         if (url.startsWith("/debug/clear")) {
             DebugLogStore.clear();
             if (DebugLogStore.isEnabled()) Setting.logDebugEnvironment("clear");
-            return noCache(NanoHTTPD.newFixedLengthResponse(Response.Status.REDIRECT, NanoHTTPD.MIME_HTML, ""), "/debug/logs");
+            // Return a direct result to the same-origin fetch caller. A redirect can hide
+            // control failures behind the logs page and make the Clear button appear inert.
+            return diagnosticMessage(Response.Status.OK, "旧日志已清空，正在记录新日志");
         }
         if (url.startsWith("/debug/stream")) return stream(session);
         if (url.startsWith("/debug/mpd")) return mpd();
