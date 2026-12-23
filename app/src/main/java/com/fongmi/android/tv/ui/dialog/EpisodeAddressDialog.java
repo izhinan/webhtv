@@ -1,7 +1,10 @@
 package com.fongmi.android.tv.ui.dialog;
 
 import android.content.Context;
-import android.graphics.drawable.GradientDrawable;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -86,14 +89,15 @@ public final class EpisodeAddressDialog {
         addressView.setText(address);
         addressView.setTextSize(14);
         addressView.setPadding(0, ResUtil.dp2px(4), 0, ResUtil.dp2px(4));
-        // 长按整块地址直接复制这一条，不用拖选区；整块高亮闪一下，让用户看清复制的是哪块
+        // 水波纹反馈：长按时整块泛起涟漪，让用户看清复制的是哪块
+        addressView.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(0x554D9FFF), null, new ColorDrawable(Color.WHITE)));
+        addressView.setClickable(true);
+        // 长按整块地址直接复制这一条，不用拖选区
         addressView.setOnLongClickListener(view -> {
             Util.copy(address);
-            GradientDrawable highlight = new GradientDrawable();
-            highlight.setColor(0x334D9FFF);
-            highlight.setCornerRadius(ResUtil.dp2px(6));
-            addressView.setBackground(highlight);
-            addressView.postDelayed(() -> addressView.setBackground(null), 600);
+            addressView.setPressed(true);
+            addressView.postDelayed(() -> addressView.setPressed(false), 350);
             String name = label.replace(":", "").replace("：", "");
             Toast.makeText(context, "已复制" + name, Toast.LENGTH_SHORT).show();
             return true;
