@@ -2,17 +2,23 @@ package com.fongmi.android.tv.ui.dialog;
 
 import android.content.Context;
 import android.text.TextUtils;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.theme.WebHtvAlertDialogBuilder;
 import com.fongmi.android.tv.utils.EpisodeAddressCache;
+import com.fongmi.android.tv.utils.ResUtil;
+import com.fongmi.android.tv.utils.Util;
 
 /**
  * 长按选集时展示该集的页面地址与已解析到的播放地址，方便排查解析卡在哪一段。
- * 样式照备份分支长按线路名的 FlagAddressDialog：标题 + 可长按选中复制的文字 + 关闭按钮。
+ * 每个地址是一整块：长按哪块就整块复制哪个地址，不用手动拖选区。
  */
 public final class EpisodeAddressDialog {
 
@@ -24,27 +30,52 @@ public final class EpisodeAddressDialog {
         String page = EpisodeAddressCache.pageAddress(episode.getUrl());
         String resolved = EpisodeAddressCache.get(episode.getUrl());
         boolean hasResolved = !TextUtils.isEmpty(resolved) && !resolved.equals(page);
+        if (TextUtils.isEmpty(page) && !hasResolved) return false;
 
-        StringBuilder message = new StringBuilder();
-        if (!TextUtils.isEmpty(page)) message.append("页面地址:\n").append(page);
-        if (hasResolved) {
-            if (message.length() > 0) message.append("\n\n");
-            message.append("播放地址:\n").append(resolved);
-        }
-        if (message.length() == 0) return false;
+        LinearLayout container = new LinearLayout(context);
+        container.setOrientation(LinearLayout.VERTICAL);
+        int padding = ResUtil.dp2px(20);
+        container.setPadding(padding, ResUtil.dp2px(8), padding, 0);
+        if (!TextUtils.isEmpty(page)) addAddress(context, container, "页面地址:", page, false);
+        if (hasResolved) addAddress(context, container, "播放地址:", resolved, !TextUtils.isEmpty(page));
+
+        ScrollView scrollView = new ScrollView(context);
+        scrollView.addView(container, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         String title = TextUtils.isEmpty(episode.getName()) ? "地址" : episode.getName();
-        // 不设复制按钮：长按地址选中后用系统菜单复制，只留右下角关闭
         AlertDialog dialog = new WebHtvAlertDialogBuilder(context)
                 .setTitle(title)
-                .setMessage(message.toString())
+                .setView(scrollView)
                 .setPositiveButton("关闭", null)
                 .create();
-        dialog.setOnShowListener(d -> {
-            TextView messageView = dialog.findViewById(android.R.id.message);
-            if (messageView != null) messageView.setTextIsSelectable(true);
-        });
         dialog.show();
         return true;
+    }
+
+    private static void addAddress(Context context, LinearLayout container, String label,
+                                   String address, boolean topMargin) {
+        TextView labelView = new TextView(context);
+        labelView.setText(label);
+        labelView.setTextSize(14);
+        if (topMargin) {
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.topMargin = ResUtil.dp2px(16);
+            labelView.setLayoutParams(params);
+        }
+        container.addView(labelView);
+
+        TextView addressView = new TextView(context);
+        addressView.setText(address);
+        addressView.setTextSize(14);
+        addressView.setPadding(0, ResUtil.dp2px(4), 0, ResUtil.dp2px(4));
+        // 长按整块地址直接复制这一条，不用拖选区
+        addressView.setOnLongClickListener(view -> {
+            Util.copy(address);
+            Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show();
+            return true;
+        });
+        container.addView(addressView);
     }
 }
