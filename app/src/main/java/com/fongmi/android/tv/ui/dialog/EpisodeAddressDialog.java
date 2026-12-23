@@ -68,11 +68,14 @@ public final class EpisodeAddressDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         String title = TextUtils.isEmpty(episode.getName()) ? "地址" : episode.getName();
-        AlertDialog dialog = new WebHtvAlertDialogBuilder(context)
+        WebHtvAlertDialogBuilder builder = new WebHtvAlertDialogBuilder(context)
                 .setTitle(title)
-                .setView(scrollView)
-                .setPositiveButton("下载", (d, which) -> EpisodeDownloader.download(context, title, resolved, headers))
-                .create();
+                .setView(scrollView);
+        // 还没解析出播放地址时不显示下载按钮
+        if (hasResolved) {
+            builder.setPositiveButton("下载", (d, which) -> EpisodeDownloader.download(context, title, resolved, headers));
+        }
+        AlertDialog dialog = builder.create();
         dialog.setCanceledOnTouchOutside(true);
         if (current != null && current.isShowing()) current.dismiss();
         current = dialog;
