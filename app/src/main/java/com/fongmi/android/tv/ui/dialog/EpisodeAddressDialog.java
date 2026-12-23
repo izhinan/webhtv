@@ -47,8 +47,8 @@ public final class EpisodeAddressDialog {
 
         LinearLayout container = new LinearLayout(context);
         container.setOrientation(LinearLayout.VERTICAL);
-        int padding = ResUtil.dp2px(20);
-        container.setPadding(padding, ResUtil.dp2px(8), padding, 0);
+        // 正文比标题往右缩一点，层次更清楚
+        container.setPadding(ResUtil.dp2px(28), ResUtil.dp2px(8), ResUtil.dp2px(20), 0);
         if (!TextUtils.isEmpty(page)) addAddress(context, container, "页面地址:", page, page, false);
         if (hasResolved) addAddress(context, container, "播放地址:", resolved, resolved, !TextUtils.isEmpty(page));
         String headers = EpisodeAddressCache.getHeaders(episode.getUrl());
@@ -57,7 +57,7 @@ public final class EpisodeAddressDialog {
             StringBuilder display = new StringBuilder();
             for (String line : headers.split("\n")) {
                 if (display.length() > 0) display.append('\n');
-                display.append(line.length() > 48 ? line.substring(0, 48) + "…" : line);
+                display.append(line.length() > 36 ? line.substring(0, 36) + "…" : line);
             }
             addAddress(context, container, "请求头:", display.toString(), headers, true);
         }
@@ -90,7 +90,8 @@ public final class EpisodeAddressDialog {
                                    String display, String copyText, boolean topMargin) {
         TextView labelView = new TextView(context);
         labelView.setText(label);
-        labelView.setTextSize(14);
+        labelView.setTextSize(12);
+        labelView.setTextColor(0xFF888888);
         if (topMargin) {
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
