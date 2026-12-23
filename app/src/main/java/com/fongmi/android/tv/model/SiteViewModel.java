@@ -23,6 +23,7 @@ import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.setting.SiteBlockSetting;
 import com.fongmi.android.tv.setting.SiteHealthStore;
+import com.fongmi.android.tv.utils.EpisodeAddressCache;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.Task;
 import com.google.common.util.concurrent.FluentFuture;
@@ -357,6 +358,10 @@ public class SiteViewModel extends ViewModel {
                 if (pendingSource == source) pendingSource = null;
             }
             player.setValue(value);
+            // 主播放通道绕过 SiteApi.playerContent，这里补记解析到的播放地址
+            if (value != null && value.getUrl() != null) {
+                EpisodeAddressCache.put(result.request().getId(), value.getUrl().v());
+            }
             torrentSource = value.getTorrentFile() == null ? null : value;
         }));
     }
