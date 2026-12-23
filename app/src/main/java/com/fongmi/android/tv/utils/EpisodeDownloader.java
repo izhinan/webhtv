@@ -208,9 +208,9 @@ public final class EpisodeDownloader {
     }
 
     private static OutputStream openOutput(Context context, String fileName) throws Exception {
-        String dir = Setting.getDownloadDir();
-        if (!TextUtils.isEmpty(dir)) {
-            Uri tree = Uri.parse(dir);
+        String dirUri = Setting.getDownloadDir();
+        if (!TextUtils.isEmpty(dirUri)) {
+            Uri tree = Uri.parse(dirUri);
             Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
             String mime = fileName.endsWith(".ts") ? "video/mp2t" : "video/mp4";
             Uri file = DocumentsContract.createDocument(context.getContentResolver(), parent, mime, fileName);
