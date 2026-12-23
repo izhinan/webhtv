@@ -292,7 +292,6 @@ public class SiteApi {
             if (result == null || result.getVod() == null) return;
             String title = result.getVod().getName();
             if (TextUtils.isEmpty(title)) return;
-            result.getVod().setFlags();
             for (com.fongmi.android.tv.bean.Flag flag : result.getVod().getFlags()) {
                 if (flag == null || flag.getEpisodes() == null) continue;
                 for (com.fongmi.android.tv.bean.Episode episode : flag.getEpisodes()) {

@@ -102,6 +102,7 @@ public class Flag implements Parcelable, Diffable<Flag> {
     }
 
     public void setEpisodes(String url) {
+        if (TextUtils.isEmpty(url)) return;
         String[] urls = splitEpisodes(url);
         List<Episode> items = getEpisodes();
         Set<Episode> seen = urls.length >= EPISODE_INDEX_MIN ? new HashSet<>(items) : null;
