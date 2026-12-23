@@ -22,11 +22,15 @@ public final class EpisodeAddressCache {
     public static void put(String episodeUrl, String resolvedUrl) {
         if (TextUtils.isEmpty(episodeUrl) || TextUtils.isEmpty(resolvedUrl)) return;
         RESOLVED.put(episodeUrl, resolvedUrl);
+        // 再按页面地址存一份：选集地址的编码形式可能和解析时传入的不完全一致
+        String page = pageAddress(episodeUrl);
+        if (!TextUtils.isEmpty(page)) RESOLVED.put(page, resolvedUrl);
     }
 
     public static String get(String episodeUrl) {
         if (TextUtils.isEmpty(episodeUrl)) return "";
         String value = RESOLVED.get(episodeUrl);
+        if (value == null) value = RESOLVED.get(pageAddress(episodeUrl));
         return value == null ? "" : value;
     }
 

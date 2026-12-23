@@ -455,6 +455,9 @@ public class SiteApi {
         Thunder.Request request = source.begin();
         try {
             Result result = resolvePlayer(source, request, key, flag, id, playerType, null);
+            if (result != null && result.getUrl() != null) {
+                EpisodeAddressCache.put(id, result.getUrl().v());
+            }
             // Isolated previews and queue probes cannot own a native download after returning.
             return result.isThunderStream() ? Result.empty() : result;
         } finally {
