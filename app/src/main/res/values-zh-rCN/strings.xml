@@ -276,7 +276,6 @@
     <string name="setting_home_menu_key">首页菜单键</string>
    <string name="setting_play_back_to_detail">播放返回详情</string>
    <string name="setting_playback_overlay">播放菜单遮盖层</string>
-    <string name="setting_hide_status_bar">隐藏状态栏</string>
    <string name="setting_play_speed">播放倍速</string>
     <string name="setting_episode_history">记录分集进度</string>
     <string name="setting_history_aggregation">历史记录跨源聚合</string>

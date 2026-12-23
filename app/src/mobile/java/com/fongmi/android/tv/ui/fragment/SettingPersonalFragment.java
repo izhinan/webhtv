@@ -70,7 +70,6 @@ public class SettingPersonalFragment extends BaseFragment {
         mBinding.following.setOnClickListener(this::setFollowing);
         mBinding.autoBackup.setOnClickListener(this::setAutoBackup);
         mBinding.playbackOverlay.setOnClickListener(this::setPlaybackOverlay);
-        mBinding.hideStatusBar.setOnClickListener(this::setHideStatusBar);
         mBinding.playBackToDetail.setOnClickListener(this::setPlayBackToDetail);
         mBinding.episodeHistory.setOnClickListener(this::setEpisodeHistory);
         // Require a touch sequence which starts on this row. Keep the marker through
@@ -102,7 +101,6 @@ public class SettingPersonalFragment extends BaseFragment {
         mBinding.followingText.setText(getSwitch(FollowingSettings.isEnabled()));
         mBinding.autoBackupText.setText(getSwitch(isAutoBackupEnabled()));
         mBinding.playbackOverlayText.setText(getSwitch(Setting.isPlaybackOverlayEnabled()));
-        mBinding.hideStatusBarText.setText(getSwitch(Setting.isHideStatusBar()));
         mBinding.playBackToDetailText.setText(getSwitch(Setting.isPlayBackToDetail()));
         mBinding.episodeHistoryText.setText(getSwitch(Setting.isEpisodeHistory()));
         mBinding.globalHistoryText.setText((globalHistoryMode = getResources().getStringArray(R.array.select_global_history_mode))[Setting.getGlobalHistoryMode()]);
@@ -176,12 +174,6 @@ public class SettingPersonalFragment extends BaseFragment {
 
     private void setPlaybackOverlay(View view) {
         Setting.putPlaybackOverlayEnabled(!Setting.isPlaybackOverlayEnabled());
-        setText();
-    }
-
-    private void setHideStatusBar(View view) {
-        Setting.putHideStatusBar(!Setting.isHideStatusBar());
-        Util.applyHideStatusBar(requireActivity(), Setting.isHideStatusBar());
         setText();
     }
 

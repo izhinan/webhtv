@@ -28,7 +28,6 @@ import com.fongmi.android.tv.ui.audio.AudioMiniPlayer;
 import com.fongmi.android.tv.ui.audio.VideoAudioMiniPlayer;
 import com.fongmi.android.tv.ui.custom.CustomWallView;
 import com.fongmi.android.tv.utils.ResUtil;
-import com.fongmi.android.tv.utils.Util;
 import com.google.android.material.color.DynamicColors;
 import com.google.android.material.color.DynamicColorsOptions;
 
@@ -160,7 +159,6 @@ public abstract class BaseActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        Util.applyHideStatusBar(this, Setting.isHideStatusBar());
         if (audioMiniPlayer != null) audioMiniPlayer.onResume();
         if (!(this instanceof PlaybackActivity)) {
             lastBrowser = new WeakReference<>(this);
