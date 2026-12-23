@@ -66,8 +66,13 @@ public final class EpisodeAddressCache {
 
     public static String get(String episodeUrl) {
         if (TextUtils.isEmpty(episodeUrl)) return "";
+        String page = pageAddress(episodeUrl);
         String value = RESOLVED.get(episodeUrl);
-        if (value == null) value = RESOLVED.get(pageAddress(episodeUrl));
+        // 嗅探前存的是页面地址本身，嗅探到的直链按页面地址存，优先取直链
+        if (value == null || value.equals(page)) {
+            String byPage = RESOLVED.get(page);
+            if (!TextUtils.isEmpty(byPage) && !byPage.equals(page)) value = byPage;
+        }
         return value == null ? "" : value;
     }
 

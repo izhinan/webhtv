@@ -138,6 +138,7 @@ import com.fongmi.android.tv.setting.PlayerSetting;
 import com.fongmi.android.tv.setting.SubtitleTranslationSetting;
 import com.fongmi.android.tv.subtitle.RealtimeSubtitleController;
 import com.fongmi.android.tv.ui.custom.LiveSubtitleOverlay;
+import com.fongmi.android.tv.utils.EpisodeAddressCache;
 import com.fongmi.android.tv.utils.LocalProxyDebug;
 import com.fongmi.android.tv.utils.Notify;
 import com.fongmi.android.tv.utils.ResUtil;
@@ -8786,6 +8787,11 @@ public void resetTrack(int type) {
         if (headers != null) headers.remove(HttpHeaders.RANGE);
         if (spec != null) spec.setHeaders(headers);
         if (spec != null) spec.setUrl(url);
+        // WebView 嗅探到的直链也记下来，长按选集才能看到播放地址
+        if (spec != null && spec.getParseResult() != null && spec.getParseResult().getUrl() != null) {
+            EpisodeAddressCache.put(spec.getParseResult().getUrl().v(), url);
+            EpisodeAddressCache.putHeaders(spec.getParseResult().getUrl().v(), headers);
+        }
         setMediaItem(Constant.TIMEOUT_PLAY);
         restoreAfterSwitchReparse();
     }
