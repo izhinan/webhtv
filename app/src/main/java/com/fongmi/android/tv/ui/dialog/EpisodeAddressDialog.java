@@ -10,7 +10,6 @@ import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 
@@ -127,8 +126,6 @@ public final class EpisodeAddressDialog {
             Util.copy(copyText);
             addressView.setPressed(true);
             addressView.postDelayed(() -> addressView.setPressed(false), 350);
-            String name = label.replace(":", "").replace("：", "");
-            Toast.makeText(context, "已复制" + name, Toast.LENGTH_SHORT).show();
             return true;
         });
         container.addView(addressView);
