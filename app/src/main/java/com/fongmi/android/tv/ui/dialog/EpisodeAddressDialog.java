@@ -57,6 +57,7 @@ public final class EpisodeAddressDialog {
                 .setView(scrollView)
                 .setPositiveButton("关闭", null)
                 .create();
+        dialog.setCanceledOnTouchOutside(true);
         dialog.show();
         return true;
     }
