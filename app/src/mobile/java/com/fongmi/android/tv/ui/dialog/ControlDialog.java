@@ -579,8 +579,14 @@ if (binding == null || controls == null || player == null) return;
     }
 
     private void setSheetHeight(FrameLayout sheet, BottomSheetBehavior<FrameLayout> behavior) {
+        // 照搜索面板的做法直接定高；用 MATCH_PARENT+maxHeight 会先冲到顶部再落回。
         int height = Math.min(getPanelMaxHeight(), getContentHeight(sheet));
-        PlayerSheetLayout.expandWithinParent(sheet, behavior, height);
+        ViewGroup.LayoutParams params = sheet.getLayoutParams();
+        params.height = height;
+        sheet.setLayoutParams(params);
+        behavior.setPeekHeight(height);
+        behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+        behavior.setSkipCollapsed(true);
     }
 
     private int getContentHeight(FrameLayout sheet) {
