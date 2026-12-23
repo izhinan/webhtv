@@ -1,6 +1,8 @@
 package com.fongmi.android.tv.utils;
 
+import android.app.Activity;
 import android.app.DownloadManager;
+import android.app.PictureInPictureParams;
 import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Context;
@@ -41,7 +43,14 @@ import java.util.Map;
  */
 public final class EpisodeDownloader {
 
+    private static long pipSuppressUntil;
+
     private EpisodeDownloader() {
+    }
+
+    /** 跳去外部下载器时别让播放页进悬浮窗。 */
+    public static boolean isPipSuppressed() {
+        return System.currentTimeMillis() < pipSuppressUntil;
     }
 
     public static void download(Context context, String name, String url, String headersText) {
@@ -90,6 +99,11 @@ public final class EpisodeDownloader {
                     .putExtra(Intent.EXTRA_TEXT, url)
                     .putExtra("extra_filename", fileName)
                     .putExtra("headers", headerText.toString().trim());
+            pipSuppressUntil = System.currentTimeMillis() + 3000;
+            if (context instanceof Activity activity && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                activity.setPictureInPictureParams(new PictureInPictureParams.Builder()
+                        .setAutoEnterEnabled(false).build());
+            }
             context.startActivity(intent);
         } catch (ActivityNotFoundException e) {
             Toast.makeText(context, "没装 Ghost Downloader", Toast.LENGTH_LONG).show();
