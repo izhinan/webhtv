@@ -361,6 +361,7 @@ public class SiteViewModel extends ViewModel {
             // 主播放通道绕过 SiteApi.playerContent，这里补记解析到的播放地址
             if (value != null && value.getUrl() != null) {
                 EpisodeAddressCache.put(result.request().getId(), value.getUrl().v());
+                EpisodeAddressCache.putHeaders(result.request().getId(), value.getHeader());
             }
             torrentSource = value.getTorrentFile() == null ? null : value;
         }));

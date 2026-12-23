@@ -49,8 +49,18 @@ public final class EpisodeAddressDialog {
         container.setOrientation(LinearLayout.VERTICAL);
         int padding = ResUtil.dp2px(20);
         container.setPadding(padding, ResUtil.dp2px(8), padding, 0);
-        if (!TextUtils.isEmpty(page)) addAddress(context, container, "页面地址:", page, false);
-        if (hasResolved) addAddress(context, container, "播放地址:", resolved, !TextUtils.isEmpty(page));
+        if (!TextUtils.isEmpty(page)) addAddress(context, container, "页面地址:", page, page, false);
+        if (hasResolved) addAddress(context, container, "播放地址:", resolved, resolved, !TextUtils.isEmpty(page));
+        String headers = EpisodeAddressCache.getHeaders(episode.getUrl());
+        if (!TextUtils.isEmpty(headers)) {
+            // 界面每行只显示一行、超出用…截断，长按复制完整请求头
+            StringBuilder display = new StringBuilder();
+            for (String line : headers.split("\n")) {
+                if (display.length() > 0) display.append('\n');
+                display.append(line.length() > 48 ? line.substring(0, 48) + "…" : line);
+            }
+            addAddress(context, container, "请求头:", display.toString(), headers, true);
+        }
 
         ScrollView scrollView = new ScrollView(context);
         scrollView.addView(container, new ViewGroup.LayoutParams(
@@ -77,7 +87,7 @@ public final class EpisodeAddressDialog {
     }
 
     private static void addAddress(Context context, LinearLayout container, String label,
-                                   String address, boolean topMargin) {
+                                   String display, String copyText, boolean topMargin) {
         TextView labelView = new TextView(context);
         labelView.setText(label);
         labelView.setTextSize(14);
@@ -90,7 +100,7 @@ public final class EpisodeAddressDialog {
         container.addView(labelView);
 
         TextView addressView = new TextView(context);
-        addressView.setText(address);
+        addressView.setText(display);
         addressView.setTextSize(14);
         addressView.setPadding(0, ResUtil.dp2px(4), 0, ResUtil.dp2px(4));
         // 水波纹反馈：长按时整块泛起涟漪，让用户看清复制的是哪块
@@ -99,7 +109,7 @@ public final class EpisodeAddressDialog {
         addressView.setClickable(true);
         // 长按整块地址直接复制这一条，不用拖选区
         addressView.setOnLongClickListener(view -> {
-            Util.copy(address);
+            Util.copy(copyText);
             addressView.setPressed(true);
             addressView.postDelayed(() -> addressView.setPressed(false), 350);
             String name = label.replace(":", "").replace("：", "");

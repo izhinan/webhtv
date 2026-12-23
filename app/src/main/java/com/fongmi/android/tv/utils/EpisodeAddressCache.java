@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class EpisodeAddressCache {
 
     private static final Map<String, String> RESOLVED = new ConcurrentHashMap<>();
+    private static final Map<String, String> HEADERS = new ConcurrentHashMap<>();
 
     private EpisodeAddressCache() {
     }
@@ -25,6 +26,27 @@ public final class EpisodeAddressCache {
         // 再按页面地址存一份：选集地址的编码形式可能和解析时传入的不完全一致
         String page = pageAddress(episodeUrl);
         if (!TextUtils.isEmpty(page)) RESOLVED.put(page, resolvedUrl);
+    }
+
+    public static void putHeaders(String episodeUrl, Map<String, String> headers) {
+        if (TextUtils.isEmpty(episodeUrl) || headers == null || headers.isEmpty()) return;
+        StringBuilder text = new StringBuilder();
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (TextUtils.isEmpty(entry.getKey()) || TextUtils.isEmpty(entry.getValue())) continue;
+            if (text.length() > 0) text.append('\n');
+            text.append(entry.getKey()).append(": ").append(entry.getValue());
+        }
+        if (text.length() == 0) return;
+        HEADERS.put(episodeUrl, text.toString());
+        String page = pageAddress(episodeUrl);
+        if (!TextUtils.isEmpty(page)) HEADERS.put(page, text.toString());
+    }
+
+    public static String getHeaders(String episodeUrl) {
+        if (TextUtils.isEmpty(episodeUrl)) return "";
+        String value = HEADERS.get(episodeUrl);
+        if (value == null) value = HEADERS.get(pageAddress(episodeUrl));
+        return value == null ? "" : value;
     }
 
     public static String get(String episodeUrl) {

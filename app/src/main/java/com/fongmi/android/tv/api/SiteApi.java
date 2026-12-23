@@ -435,6 +435,7 @@ public class SiteApi {
             Result result = resolvePlayer(source, request, key, flag, id, playerType, prepared);
             if (result != null && result.getUrl() != null) {
                 EpisodeAddressCache.put(id, result.getUrl().v());
+                EpisodeAddressCache.putHeaders(id, result.getHeader());
             }
             source.publish(request, result);
             return result;
@@ -457,6 +458,7 @@ public class SiteApi {
             Result result = resolvePlayer(source, request, key, flag, id, playerType, null);
             if (result != null && result.getUrl() != null) {
                 EpisodeAddressCache.put(id, result.getUrl().v());
+                EpisodeAddressCache.putHeaders(id, result.getHeader());
             }
             // Isolated previews and queue probes cannot own a native download after returning.
             return result.isThunderStream() ? Result.empty() : result;
