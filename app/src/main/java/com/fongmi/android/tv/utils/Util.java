@@ -83,6 +83,15 @@ public class Util {
         insets.hide(WindowInsetsCompat.Type.systemBars());
     }
 
+    /** 全局隐藏状态栏开关：只动状态栏，不动导航栏；边缘下滑可临时唤出。 */
+    public static void applyHideStatusBar(Activity activity, boolean hide) {
+        Window window = activity.getWindow();
+        WindowInsetsControllerCompat insets = WindowCompat.getInsetsController(window, window.getDecorView());
+        insets.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        if (hide) insets.hide(WindowInsetsCompat.Type.statusBars());
+        else insets.show(WindowInsetsCompat.Type.statusBars());
+    }
+
     public static void showSystemUI(Activity activity) {
         showSystemUI(activity.getWindow());
     }

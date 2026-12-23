@@ -280,6 +280,7 @@
     <string name="setting_home_menu_key">Home menu key</string>
    <string name="setting_play_back_to_detail">Return playback to detail</string>
    <string name="setting_playback_overlay">Playback menu overlay</string>
+    <string name="setting_hide_status_bar">Hide status bar</string>
    <string name="setting_play_speed">Playback speed</string>
     <string name="setting_episode_history">Remember episode progress</string>
     <string name="setting_history_aggregation">Aggregate history by TMDB</string>

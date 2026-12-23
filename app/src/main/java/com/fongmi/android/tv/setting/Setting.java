@@ -617,6 +617,14 @@ public class Setting {
         Prefers.put("web_home_fullscreen", fullscreen);
     }
 
+    public static boolean isHideStatusBar() {
+        return Prefers.getBoolean("hide_status_bar", false);
+    }
+
+    public static void putHideStatusBar(boolean hide) {
+        Prefers.put("hide_status_bar", hide);
+    }
+
     public static boolean isPlaybackArtworkWall() {
         return Prefers.getBoolean("playback_artwork_wall", true);
     }
