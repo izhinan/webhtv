@@ -28,6 +28,9 @@ public final class PlayerSheetLayout {
             placement = new Placement();
             PLACEMENTS.put(behavior, placement);
             sheet.addOnLayoutChangeListener(placement);
+            // 面板显示后才设置高度会先冲到顶部再落回，先藏一帧，高度定好再露出来。
+            sheet.setVisibility(View.INVISIBLE);
+            sheet.post(() -> sheet.post(() -> sheet.setVisibility(View.VISIBLE)));
         }
         placement.setMargins(params);
         int horizontal = params.gravity & Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK;

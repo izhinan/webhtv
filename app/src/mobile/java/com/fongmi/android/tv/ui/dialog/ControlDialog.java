@@ -576,7 +576,6 @@ if (binding == null || controls == null || player == null) return;
         BottomSheetBehavior<FrameLayout> behavior = BottomSheetBehavior.from(sheet);
         behavior.setDraggable(false);
         setSheetHeight(sheet, behavior);
-        sheet.post(() -> setSheetHeight(sheet, behavior));
     }
 
     private void setSheetHeight(FrameLayout sheet, BottomSheetBehavior<FrameLayout> behavior) {
