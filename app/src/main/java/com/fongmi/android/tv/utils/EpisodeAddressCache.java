@@ -16,6 +16,7 @@ public final class EpisodeAddressCache {
 
     private static final Map<String, String> RESOLVED = new ConcurrentHashMap<>();
     private static final Map<String, String> HEADERS = new ConcurrentHashMap<>();
+    private static final Map<String, String> TITLES = new ConcurrentHashMap<>();
 
     private EpisodeAddressCache() {
     }
@@ -46,6 +47,20 @@ public final class EpisodeAddressCache {
         if (TextUtils.isEmpty(episodeUrl)) return "";
         String value = HEADERS.get(episodeUrl);
         if (value == null) value = HEADERS.get(pageAddress(episodeUrl));
+        return value == null ? "" : value;
+    }
+
+    public static void putTitle(String episodeUrl, String title) {
+        if (TextUtils.isEmpty(episodeUrl) || TextUtils.isEmpty(title)) return;
+        TITLES.put(episodeUrl, title);
+        String page = pageAddress(episodeUrl);
+        if (!TextUtils.isEmpty(page)) TITLES.put(page, title);
+    }
+
+    public static String getTitle(String episodeUrl) {
+        if (TextUtils.isEmpty(episodeUrl)) return "";
+        String value = TITLES.get(episodeUrl);
+        if (value == null) value = TITLES.get(pageAddress(episodeUrl));
         return value == null ? "" : value;
     }
 

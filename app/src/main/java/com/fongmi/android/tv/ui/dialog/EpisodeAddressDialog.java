@@ -73,7 +73,7 @@ public final class EpisodeAddressDialog {
         builder.setView(scrollView);
         // 还没解析出播放地址时不显示下载按钮
         if (hasResolved) {
-            builder.setPositiveButton("下载", (d, which) -> EpisodeDownloader.download(context, title, resolved, headers));
+            builder.setPositiveButton("下载", (d, which) -> EpisodeDownloader.download(context, downloadName(episode), resolved, headers));
         }
         AlertDialog dialog = builder.create();
         dialog.setCanceledOnTouchOutside(true);
@@ -88,6 +88,16 @@ public final class EpisodeAddressDialog {
         });
         dialog.show();
         return true;
+    }
+
+    /** 下载文件名：文章名 + 序号；单集集名是“播放”时只用文章名。 */
+    private static String downloadName(Episode episode) {
+        String article = EpisodeAddressCache.getTitle(episode.getUrl());
+        String episodeName = episode.getName() == null ? "" : episode.getName().trim();
+        if (TextUtils.isEmpty(article)) return episodeName;
+        if (episodeName.isEmpty() || "播放".equals(episodeName)) return article;
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("(\\d+)").matcher(episodeName);
+        return matcher.find() ? article + " " + matcher.group(1) : article + " " + episodeName;
     }
 
     private static void addAddress(Context context, LinearLayout container, String label,

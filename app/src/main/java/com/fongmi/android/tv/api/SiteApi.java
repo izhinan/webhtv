@@ -286,6 +286,23 @@ public class SiteApi {
         }
     }
 
+    /** 记住每集所属文章名，下载时用作文件名。 */
+    private static void rememberEpisodeTitles(Result result) {
+        try {
+            if (result == null || result.getVod() == null) return;
+            String title = result.getVod().getName();
+            if (TextUtils.isEmpty(title)) return;
+            result.getVod().setFlags();
+            for (com.fongmi.android.tv.bean.Flag flag : result.getVod().getFlags()) {
+                if (flag == null || flag.getEpisodes() == null) continue;
+                for (com.fongmi.android.tv.bean.Episode episode : flag.getEpisodes()) {
+                    if (episode != null) EpisodeAddressCache.putTitle(episode.getUrl(), title);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     @NonNull
     public static Result detailContent(@NonNull String key, @NonNull String id) throws Exception {
         return detailContent(key, id, false);
@@ -307,6 +324,7 @@ public class SiteApi {
             Result result = Result.fromJson(cached);
             if (!result.getList().isEmpty()) {
                 SpiderDebug.log("detail-cache", "hit key=%s,id=%s,size=%d", key, id, cached.length());
+                rememberEpisodeTitles(result);
                 return result;
             }
             VodDetailCache.invalidateContent(sourceKey, id);
@@ -334,6 +352,7 @@ public class SiteApi {
         }
         Source.get().parse(result.getVod().setFlags());
         result = applyPushTitle(push, result);
+        rememberEpisodeTitles(result);
         cacheDetail(key, sourceKey, id, result, beforeSpider);
         return result;
     }
