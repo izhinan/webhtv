@@ -65,6 +65,10 @@ public final class EpisodeAddressDialog {
         dialog.setCanceledOnTouchOutside(true);
         if (current != null && current.isShowing()) current.dismiss();
         current = dialog;
+        dialog.setOnShowListener(d -> {
+            TextView titleView = dialog.findViewById(androidx.appcompat.R.id.alertTitle);
+            if (titleView != null) titleView.setTextSize(16);
+        });
         dialog.setOnDismissListener(d -> {
             if (current == dialog) current = null;
         });
