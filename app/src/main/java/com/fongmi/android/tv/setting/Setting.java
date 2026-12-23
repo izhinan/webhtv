@@ -1606,6 +1606,32 @@ public class Setting {
         Prefers.put("intro_skip_mode", mode);
     }
 
+    /** 下载器：0 每次询问，1 内置，2 Ghost Downloader。 */
+    public static int getDownloadMode() {
+        return Prefers.getInt("download_mode", 0);
+    }
+
+    public static void putDownloadMode(int mode) {
+        Prefers.put("download_mode", mode);
+    }
+
+    /** 内置下载目录（SAF 文件夹 Uri），空为系统 Download。 */
+    public static String getDownloadDir() {
+        return Prefers.getString("download_dir");
+    }
+
+    public static void putDownloadDir(String uri) {
+        Prefers.put("download_dir", uri);
+    }
+
+    public static String getDownloadDirName() {
+        return Prefers.getString("download_dir_name");
+    }
+
+    public static void putDownloadDirName(String name) {
+        Prefers.put("download_dir_name", name);
+    }
+
     public static boolean isAutoSkipIntroOutro() {
         return getIntroSkipMode() == INTRO_SKIP_AUTO;
     }

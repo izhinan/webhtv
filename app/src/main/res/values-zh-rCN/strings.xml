@@ -212,6 +212,15 @@
     <string name="setting_config_dialog_title">%1$s%2$s</string>
     <string name="setting_builtin_wall">内置壁纸</string>
     <string name="setting_player">播放设置</string>
+    <string name="setting_download">下载设置</string>
+    <string name="setting_download_dir">下载目录</string>
+    <string name="setting_download_dir_default">系统 Download</string>
+    <string name="setting_download_downloader">下载器</string>
+    <string-array name="select_downloader">
+        <item>每次询问</item>
+        <item>内置</item>
+        <item>Ghost Downloader</item>
+    </string-array>
     <string name="setting_danmaku">弹幕设置</string>
     <string name="setting_subtitle">字幕设置</string>
     <string name="setting_enhance">增强功能</string>

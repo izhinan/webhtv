@@ -142,6 +142,7 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
         mBinding.ai.setOnClickListener(this::onAi);
         mBinding.personal.setOnClickListener(this::onPersonal);
         mBinding.player.setOnClickListener(this::onPlayer);
+        mBinding.download.setOnClickListener(this::onDownload);
         mBinding.ad.setOnClickListener(this::onAd);
         mBinding.danmaku.setOnClickListener(this::onDanmaku);
         mBinding.subtitle.setOnClickListener(this::onSubtitle);
@@ -249,6 +250,10 @@ public class SettingFragment extends BaseFragment implements ConfigListener, Sit
 
     private void onPlayer(View view) {
         getRoot().change(2);
+    }
+
+    private void onDownload(View view) {
+        getRoot().change(12);
     }
 
     private void onAd(View view) {

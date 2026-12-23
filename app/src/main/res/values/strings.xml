@@ -216,6 +216,15 @@
     <string name="setting_config_dialog_title">%1$s %2$s</string>
     <string name="setting_builtin_wall">Built-in wallpapers</string>
     <string name="setting_player">Player setting</string>
+    <string name="setting_download">Download setting</string>
+    <string name="setting_download_dir">Download directory</string>
+    <string name="setting_download_dir_default">System Download</string>
+    <string name="setting_download_downloader">Downloader</string>
+    <string-array name="select_downloader">
+        <item>Ask every time</item>
+        <item>Built-in</item>
+        <item>Ghost Downloader</item>
+    </string-array>
     <string name="setting_danmaku">Danmaku setting</string>
     <string name="setting_subtitle">Subtitle setting</string>
     <string name="setting_enhance">Enhancements</string>

@@ -1,16 +1,22 @@
 package com.fongmi.android.tv.utils;
 
+import android.app.AlertDialog;
 import android.app.DownloadManager;
+import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.widget.Toast;
+
+import com.fongmi.android.tv.setting.Setting;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -42,8 +48,58 @@ public final class EpisodeDownloader {
         }
         Map<String, String> headers = parseHeaders(headersText);
         String fileName = sanitize(name) + extension(url);
+        switch (Setting.getDownloadMode()) {
+            case 1 -> downloadBuiltin(context, fileName, url, headers);
+            case 2 -> downloadGhost(context, fileName, url, headers);
+            default -> new AlertDialog.Builder(context)
+                    .setTitle("选择下载器")
+                    .setItems(new String[]{"内置", "Ghost Downloader"}, (dialog, which) -> {
+                        if (which == 0) downloadBuiltin(context, fileName, url, headers);
+                        else downloadGhost(context, fileName, url, headers);
+                    })
+                    .show();
+        }
+    }
+
+    private static void downloadBuiltin(Context context, String fileName, String url, Map<String, String> headers) {
         if (isHls(url)) downloadHls(context, fileName, url, headers);
+        else if (!TextUtils.isEmpty(Setting.getDownloadDir())) downloadDirectToDir(context, fileName, url, headers);
         else downloadDirect(context, fileName, url, headers);
+    }
+
+    /** 分享给 Ghost Downloader：地址、文件名、请求头一起带过去，它认这些字段。 */
+    private static void downloadGhost(Context context, String fileName, String url, Map<String, String> headers) {
+        try {
+            StringBuilder headerText = new StringBuilder();
+            for (Map.Entry<String, String> entry : headers.entrySet()) {
+                headerText.append(entry.getKey()).append(": ").append(entry.getValue()).append("\n");
+            }
+            Intent intent = new Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .setPackage("com.xychr.ghostdownloader")
+                    .putExtra(Intent.EXTRA_TEXT, url)
+                    .putExtra("extra_filename", fileName)
+                    .putExtra("headers", headerText.toString().trim());
+            context.startActivity(intent);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(context, "没装 Ghost Downloader", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** 选了下载目录时直链也自己下，系统下载器写不了任意文件夹。 */
+    private static void downloadDirectToDir(Context context, String fileName, String url, Map<String, String> headers) {
+        Toast.makeText(context, "开始下载 " + fileName, Toast.LENGTH_SHORT).show();
+        Context app = context.getApplicationContext();
+        new Thread(() -> {
+            try (InputStream in = open(url, headers); OutputStream out = openOutput(app, fileName)) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+                toast(app, "下载完成 " + fileName);
+            } catch (Exception e) {
+                toast(app, "下载失败: " + e.getMessage());
+            }
+        }).start();
     }
 
     private static void downloadDirect(Context context, String fileName, String url, Map<String, String> headers) {
@@ -128,6 +184,17 @@ public final class EpisodeDownloader {
     }
 
     private static OutputStream openOutput(Context context, String fileName) throws Exception {
+        String dir = Setting.getDownloadDir();
+        if (!TextUtils.isEmpty(dir)) {
+            Uri tree = Uri.parse(dir);
+            Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+            String mime = fileName.endsWith(".ts") ? "video/mp2t" : "video/mp4";
+            Uri file = DocumentsContract.createDocument(context.getContentResolver(), parent, mime, fileName);
+            if (file == null) throw new IllegalStateException("无法在下载目录创建文件");
+            OutputStream out = context.getContentResolver().openOutputStream(file);
+            if (out == null) throw new IllegalStateException("无法写入文件");
+            return out;
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ContentValues values = new ContentValues();
             values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
