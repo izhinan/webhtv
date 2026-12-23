@@ -22,11 +22,19 @@ import com.fongmi.android.tv.utils.Util;
  */
 public final class EpisodeAddressDialog {
 
+    // 长按可能被多个子控件重复触发，短时间内只弹一次，避免叠好几层要点多次关闭
+    private static long lastShowAt;
+    private static String lastShowKey = "";
+
     private EpisodeAddressDialog() {
     }
 
     public static boolean show(Context context, Episode episode) {
         if (context == null || episode == null || TextUtils.isEmpty(episode.getUrl())) return false;
+        long now = System.currentTimeMillis();
+        if (now - lastShowAt < 800 && episode.getUrl().equals(lastShowKey)) return true;
+        lastShowAt = now;
+        lastShowKey = episode.getUrl();
         String page = EpisodeAddressCache.pageAddress(episode.getUrl());
         String resolved = EpisodeAddressCache.get(episode.getUrl());
         boolean hasResolved = !TextUtils.isEmpty(resolved) && !resolved.equals(page);
