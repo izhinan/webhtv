@@ -25,6 +25,7 @@ public final class EpisodeAddressDialog {
     // 长按可能被多个子控件重复触发，短时间内只弹一次，避免叠好几层要点多次关闭
     private static long lastShowAt;
     private static String lastShowKey = "";
+    private static AlertDialog current;
 
     private EpisodeAddressDialog() {
     }
@@ -58,6 +59,11 @@ public final class EpisodeAddressDialog {
                 .setPositiveButton("关闭", null)
                 .create();
         dialog.setCanceledOnTouchOutside(true);
+        if (current != null && current.isShowing()) current.dismiss();
+        current = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (current == dialog) current = null;
+        });
         dialog.show();
         return true;
     }
