@@ -17,6 +17,7 @@ import androidx.appcompat.app.AlertDialog;
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.theme.WebHtvAlertDialogBuilder;
 import com.fongmi.android.tv.utils.EpisodeAddressCache;
+import com.fongmi.android.tv.utils.EpisodeDownloader;
 import com.fongmi.android.tv.utils.ResUtil;
 import com.fongmi.android.tv.utils.Util;
 
@@ -70,7 +71,7 @@ public final class EpisodeAddressDialog {
         AlertDialog dialog = new WebHtvAlertDialogBuilder(context)
                 .setTitle(title)
                 .setView(scrollView)
-                .setPositiveButton("关闭", null)
+                .setPositiveButton("下载", (d, which) -> EpisodeDownloader.download(context, title, resolved, headers))
                 .create();
         dialog.setCanceledOnTouchOutside(true);
         if (current != null && current.isShowing()) current.dismiss();
