@@ -1,6 +1,7 @@
 package com.fongmi.android.tv.ui.dialog;
 
 import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -85,10 +86,16 @@ public final class EpisodeAddressDialog {
         addressView.setText(address);
         addressView.setTextSize(14);
         addressView.setPadding(0, ResUtil.dp2px(4), 0, ResUtil.dp2px(4));
-        // 长按整块地址直接复制这一条，不用拖选区
+        // 长按整块地址直接复制这一条，不用拖选区；整块高亮闪一下，让用户看清复制的是哪块
         addressView.setOnLongClickListener(view -> {
             Util.copy(address);
-            Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show();
+            GradientDrawable highlight = new GradientDrawable();
+            highlight.setColor(0x334D9FFF);
+            highlight.setCornerRadius(ResUtil.dp2px(6));
+            addressView.setBackground(highlight);
+            addressView.postDelayed(() -> addressView.setBackground(null), 600);
+            String name = label.replace(":", "").replace("：", "");
+            Toast.makeText(context, "已复制" + name, Toast.LENGTH_SHORT).show();
             return true;
         });
         container.addView(addressView);
