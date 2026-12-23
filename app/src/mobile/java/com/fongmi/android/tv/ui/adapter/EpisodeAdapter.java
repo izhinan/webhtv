@@ -21,9 +21,9 @@ import com.fongmi.android.tv.setting.Setting;
 import com.fongmi.android.tv.ui.base.BaseEpisodeHolder;
 import com.fongmi.android.tv.ui.base.ViewType;
 import com.fongmi.android.tv.ui.custom.EpisodeTitlePopup;
+import com.fongmi.android.tv.ui.dialog.EpisodeAddressDialog;
 import com.fongmi.android.tv.ui.holder.EpisodeGridHolder;
 import com.fongmi.android.tv.ui.holder.EpisodeHoriHolder;
-import com.fongmi.android.tv.utils.EpisodeAddressCache;
 import com.fongmi.android.tv.utils.EpisodeTitleCompact;
 import com.fongmi.android.tv.utils.EpisodeTitleFormatter;
 import com.fongmi.android.tv.utils.Task;
@@ -379,18 +379,9 @@ public class EpisodeAdapter extends RecyclerView.Adapter<BaseEpisodeHolder> {
     }
 
     private static boolean showTitlePopup(View anchor, Episode item, boolean tmdbTitle) {
-        String title = tmdbTitle ? getTitle(item) : getNativeTitle(item);
-        if (item != null && !TextUtils.isEmpty(item.getUrl())) {
-            StringBuilder message = new StringBuilder(title);
-            String page = EpisodeAddressCache.pageAddress(item.getUrl());
-            if (!TextUtils.isEmpty(page)) message.append("\n\n页面地址: ").append(page);
-            String resolved = EpisodeAddressCache.get(item.getUrl());
-            if (!TextUtils.isEmpty(resolved) && !resolved.equals(page)) {
-                message.append("\n\n播放地址: ").append(resolved);
-            }
-            title = message.toString();
-        }
-        return EpisodeTitlePopup.show(anchor, title);
+        // 有地址就弹地址框（照备份分支长按线路名的样式），没有才退回标题气泡
+        if (item != null && EpisodeAddressDialog.show(anchor.getContext(), item)) return true;
+        return EpisodeTitlePopup.show(anchor, tmdbTitle ? getTitle(item) : getNativeTitle(item));
     }
 
     public static void dismissTitlePopup() {
