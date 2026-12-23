@@ -68,7 +68,11 @@ public class Notify {
     }
 
     public static void show(String text) {
-        if (!TextUtils.isEmpty(text)) get().makeText(text);
+        if (!TextUtils.isEmpty(text)) get().makeText(text, Toast.LENGTH_LONG);
+    }
+
+    public static void showShort(int resId) {
+        if (resId != 0) get().makeText(ResUtil.getString(resId), Toast.LENGTH_SHORT);
     }
 
     public static void progress(Context context) {
@@ -97,9 +101,9 @@ public class Notify {
         mDialog.show();
     }
 
-    private void makeText(String text) {
+    private void makeText(String text, int duration) {
         if (mToast != null) mToast.cancel();
-        mToast = Toast.makeText(App.get(), text, Toast.LENGTH_LONG);
+        mToast = Toast.makeText(App.get(), text, duration);
         mToast.show();
     }
 }

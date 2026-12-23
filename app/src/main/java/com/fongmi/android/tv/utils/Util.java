@@ -168,7 +168,7 @@ public class Util {
         try {
             ClipboardManager manager = (ClipboardManager) App.get().getSystemService(Context.CLIPBOARD_SERVICE);
             manager.setPrimaryClip(ClipData.newPlainText("", text));
-            Notify.show(R.string.copied);
+            Notify.showShort(R.string.copied);
         } catch (Exception e) {
             e.printStackTrace();
         }
