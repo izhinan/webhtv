@@ -9,11 +9,10 @@ import androidx.appcompat.app.AlertDialog;
 import com.fongmi.android.tv.bean.Episode;
 import com.fongmi.android.tv.theme.WebHtvAlertDialogBuilder;
 import com.fongmi.android.tv.utils.EpisodeAddressCache;
-import com.fongmi.android.tv.utils.Util;
 
 /**
  * 长按选集时展示该集的页面地址与已解析到的播放地址，方便排查解析卡在哪一段。
- * 样式照备份分支长按线路名的 FlagAddressDialog：标题 + 可选文字 + 复制/关闭按钮。
+ * 样式照备份分支长按线路名的 FlagAddressDialog：标题 + 可长按选中复制的文字 + 关闭按钮。
  */
 public final class EpisodeAddressDialog {
 
@@ -35,12 +34,11 @@ public final class EpisodeAddressDialog {
         if (message.length() == 0) return false;
 
         String title = TextUtils.isEmpty(episode.getName()) ? "地址" : episode.getName();
-        final String copyText = message.toString();
+        // 不设复制按钮：长按地址选中后用系统菜单复制，只留右下角关闭
         AlertDialog dialog = new WebHtvAlertDialogBuilder(context)
                 .setTitle(title)
-                .setMessage(copyText)
-                .setPositiveButton("复制", (d, which) -> Util.copy(copyText))
-                .setNegativeButton("关闭", null)
+                .setMessage(message.toString())
+                .setPositiveButton("关闭", null)
                 .create();
         dialog.setOnShowListener(d -> {
             TextView messageView = dialog.findViewById(android.R.id.message);
