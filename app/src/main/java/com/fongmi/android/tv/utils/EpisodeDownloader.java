@@ -1,6 +1,5 @@
 package com.fongmi.android.tv.utils;
 
-import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
@@ -16,7 +15,11 @@ import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.widget.Toast;
 
+import androidx.fragment.app.FragmentActivity;
+
+import com.fongmi.android.tv.R;
 import com.fongmi.android.tv.setting.Setting;
+import com.fongmi.android.tv.ui.dialog.ChoiceDialog;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -51,13 +54,20 @@ public final class EpisodeDownloader {
         switch (Setting.getDownloadMode()) {
             case 1 -> downloadBuiltin(context, fileName, url, headers);
             case 2 -> downloadGhost(context, fileName, url, headers);
-            default -> new AlertDialog.Builder(context)
-                    .setTitle("选择下载器")
-                    .setItems(new String[]{"内置", "Ghost Downloader"}, (dialog, which) -> {
+            default -> askDownloader(context, fileName, url, headers);
+        }
+    }
+
+    /** 每次询问：用应用现成的选择框，和设置里选下载器同一个样式。 */
+    private static void askDownloader(Context context, String fileName, String url, Map<String, String> headers) {
+        if (context instanceof FragmentActivity activity) {
+            ChoiceDialog.showSingle(activity, R.string.setting_download_downloader,
+                    new String[]{"内置", "Ghost Downloader"}, -1, which -> {
                         if (which == 0) downloadBuiltin(context, fileName, url, headers);
                         else downloadGhost(context, fileName, url, headers);
-                    })
-                    .show();
+                    });
+        } else {
+            downloadBuiltin(context, fileName, url, headers);
         }
     }
 
