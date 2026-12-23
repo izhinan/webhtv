@@ -538,7 +538,7 @@ public class PlayerSetting {
 
     public static boolean isDisplaySize() {
         migrateLegacyOsd();
-        return Prefers.getBoolean(KEY_DISPLAY_SIZE, true);
+        return Prefers.getBoolean(KEY_DISPLAY_SIZE);
     }
 
     public static void putDisplaySize(boolean displaySize) {
@@ -565,7 +565,7 @@ public class PlayerSetting {
 
     public static boolean isDisplayTitle() {
         migrateLegacyOsd();
-        return Prefers.getBoolean(KEY_DISPLAY_TITLE, true);
+        return Prefers.getBoolean(KEY_DISPLAY_TITLE);
     }
 
     public static void putDisplayTitle(boolean displayTitle) {
